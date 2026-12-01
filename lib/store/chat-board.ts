@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { modIds, ownerIds } from '@/lib/admin';
 import { one, rows, tx } from '@/lib/db';
 import {
   CHAT_MIN_POINTS,
@@ -22,7 +23,24 @@ import { apply } from './coins';
  * Only a verified Kick link can score, for the same reason only one can earn
  * watch coins: the webhook is the one thing that can tie a chat message to an
  * account here, and a prize has to have somewhere to go.
+ *
+ * Staff (owners and mods) never take part: their messages are not counted and
+ * every read of the board leaves them out, so a point they scored before the
+ * rule existed cannot place them or win them a prize.
  */
+
+/**
+ * Discord ids of everyone on staff. Read from the environment on each call, like
+ * `roleFor`, so taking someone off staff puts them back in the race at once.
+ * Deliberately not `roleFor`: its local dev bypass would make everyone staff.
+ */
+function staffDiscordIds(): string[] {
+  return [...ownerIds(), ...modIds()];
+}
+
+export function isChatStaff(discordId: string | null | undefined): boolean {
+  return Boolean(discordId) && staffDiscordIds().includes(discordId!);
+}
 
 /** This week's Monday on stream time, as a date. */
 const WEEK_SQL = `(date_trunc('week', now() AT TIME ZONE '${CHAT_TIMEZONE}'))::date`;
@@ -59,7 +77,7 @@ export type PastChatWeek = {
 /* Counting                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export type CountOutcome = ChatVerdict | { counts: false; reason: 'offline' | 'frozen' };
+export type CountOutcome = ChatVerdict | { counts: false; reason: 'offline' | 'frozen' | 'staff' };
 
 /**
  * Judge one chat message from a linked viewer and, if it passes, add a point.
@@ -74,16 +92,18 @@ export async function countChatMessage(userId: number, content: string): Promise
     : null;
 
   return tx(async (client) => {
-    const { rows: state } = await client.query<{ week: string; live: boolean; active: boolean }>(
+    const { rows: state } = await client.query<{ week: string; live: boolean; active: boolean; staff: boolean }>(
       `SELECT ${WEEK_SQL}::text AS week,
               EXISTS (SELECT 1 FROM stream_sessions WHERE ended_at IS NULL) AS live,
-              EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active') AS active`,
-      [userId],
+              EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active') AS active,
+              EXISTS (SELECT 1 FROM users WHERE id = $1 AND discord_id = ANY($2::text[])) AS staff`,
+      [userId, staffDiscordIds()],
     );
-    const { week, live, active } = state[0];
+    const { week, live, active, staff } = state[0];
     // Off stream nothing is recorded at all: the board is for chatting while Matty is live.
     if (!live) return { counts: false, reason: 'offline' } as const;
     if (!active) return { counts: false, reason: 'frozen' } as const;
+    if (staff) return { counts: false, reason: 'staff' } as const;
 
     await client.query(
       `INSERT INTO chat_activity (week_start, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
@@ -172,6 +192,7 @@ const BOARD_SQL = `
     JOIN kick_links k ON k.user_id = a.user_id
     JOIN users      u ON u.id = a.user_id AND u.status = 'active'
    WHERE a.week_start = $1 AND a.points > 0
+     AND u.discord_id <> ALL($3::text[])
    ORDER BY ${BOARD_ORDER}
    LIMIT $2`;
 
@@ -187,7 +208,7 @@ function toRows(found: BoardRow[]): ChatRow[] {
 }
 
 export async function chatBoard(weekStart: string, limit = 50): Promise<ChatRow[]> {
-  return toRows(await rows<BoardRow>(BOARD_SQL, [weekStart, limit]));
+  return toRows(await rows<BoardRow>(BOARD_SQL, [weekStart, limit, staffDiscordIds()]));
 }
 
 /** Chatters on the board and points scored this week, for the stat strip. */
@@ -197,8 +218,9 @@ export async function chatWeekTotals(weekStart: string): Promise<{ chatters: num
        FROM chat_activity a
        JOIN kick_links k ON k.user_id = a.user_id
        JOIN users      u ON u.id = a.user_id AND u.status = 'active'
-      WHERE a.week_start = $1 AND a.points > 0`,
-    [weekStart],
+      WHERE a.week_start = $1 AND a.points > 0
+        AND u.discord_id <> ALL($2::text[])`,
+    [weekStart, staffDiscordIds()],
   );
   return { chatters: Number(row?.chatters ?? 0), points: Number(row?.points ?? 0) };
 }
@@ -229,13 +251,14 @@ export async function chatStandingFor(userId: number, weekStart: string): Promis
                 JOIN kick_links k ON k.user_id = b.user_id
                 JOIN users      u ON u.id = b.user_id AND u.status = 'active'
                WHERE b.week_start = a.week_start AND b.points > 0
+                 AND u.discord_id <> ALL($3::text[])
                  AND (b.points > a.points
                       OR (b.points = a.points AND (b.last_counted_at < a.last_counted_at
                           OR (b.last_counted_at = a.last_counted_at AND b.user_id < a.user_id))))
             )::text END AS rank
        FROM chat_activity a
       WHERE a.week_start = $1 AND a.user_id = $2`,
-    [weekStart, userId],
+    [weekStart, userId, staffDiscordIds()],
   );
   if (!row) return { rank: null, points: 0, messages: 0, hourPoints: 0, cooldownLeft: 0 };
   return {
@@ -309,7 +332,7 @@ async function settleWeek(client: PoolClient, week: string, by: string): Promise
   );
   if (claimed.length === 0) return null;
 
-  const { rows: top } = await client.query<BoardRow>(BOARD_SQL, [week, CHAT_PRIZES.length]);
+  const { rows: top } = await client.query<BoardRow>(BOARD_SQL, [week, CHAT_PRIZES.length, staffDiscordIds()]);
   const standings = toRows(top).filter((r) => r.points >= CHAT_MIN_POINTS);
 
   let paid = 0;

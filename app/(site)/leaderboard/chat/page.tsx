@@ -10,6 +10,7 @@ import {
   chatBoard,
   chatStandingFor,
   chatWeekTotals,
+  isChatStaff,
   currentChatWeek,
   pastChatWeeks,
   settleFinishedChatWeeks,
@@ -45,7 +46,8 @@ export default async function ChatLeaderboardPage() {
     currentUser().catch(() => null),
   ]);
   const link = user ? await kickLinkFor(user.id) : null;
-  const standing = user && link ? await chatStandingFor(user.id, week.weekStart) : null;
+  const staff = isChatStaff(user?.discordId);
+  const standing = user && link && !staff ? await chatStandingFor(user.id, week.weekStart) : null;
 
   const startsMs = new Date(week.startsAt).getTime();
   const endsMs = new Date(week.endsAt).getTime();
@@ -122,7 +124,7 @@ export default async function ChatLeaderboardPage() {
         </div>
       </section>
 
-      <YourWeek signedIn={Boolean(user)} linked={Boolean(link)} standing={standing} />
+      <YourWeek signedIn={Boolean(user)} staff={staff} linked={Boolean(link)} standing={standing} />
 
       {board.length > 3 ? (
         <div className="tw lb-table">
@@ -238,10 +240,12 @@ export default async function ChatLeaderboardPage() {
 
 function YourWeek({
   signedIn,
+  staff,
   linked,
   standing,
 }: {
   signedIn: boolean;
+  staff: boolean;
   linked: boolean;
   standing: ChatStanding | null;
 }) {
@@ -250,6 +254,14 @@ function YourWeek({
       <div className="card chat-you">
         <span className="tag blue">You</span>
         <div className="small muted">Sign in and link your Kick account to get on the board.</div>
+      </div>
+    );
+  }
+  if (staff) {
+    return (
+      <div className="card chat-you">
+        <span className="tag blue">You</span>
+        <div className="small muted">You&apos;re on staff, so your messages don&apos;t count and you&apos;re left off the board.</div>
       </div>
     );
   }
