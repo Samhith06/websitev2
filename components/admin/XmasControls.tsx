@@ -213,7 +213,7 @@ export function DrawSlot({
               Held {winner.tickets} ticket{winner.tickets === 1 ? '' : 's'}
             </div>
             <div style={{ marginTop: 6 }}>
-              Wagered this board: <b>{money(winner.wagered)}</b>{' '}
+              Wagered for tickets: <b>{money(winner.wagered)}</b>{' '}
               {winner.wagered >= minWager ? (
                 <span className="tag green">{money(minWager)}+ ✓</span>
               ) : (

@@ -5,6 +5,7 @@ import { dateShort, maskUsername, money, periodLabel, relativeTime } from '@/lib
 import {
   featuredXmasRaffle,
   MIN_WIN_WAGER,
+  countsFromLabel,
   ordinal,
   PLACES,
   rangeLabel,
@@ -77,8 +78,15 @@ export default async function ChristmasPage() {
           <Title text={raffle.title} />
         </h1>
         <p className="xh-sub">
-          Every <b>{money(raffle.ticketWager)}</b> you wager under code <b>MATTYSPINS</b> on the{' '}
-          {periodLabel(raffle.periodStartsAt, raffle.periodEndsAt)} leaderboard is a numbered ticket. One winner is
+          Every <b>{money(raffle.ticketWager)}</b> you wager under code <b>MATTYSPINS</b>{' '}
+          {raffle.countsFromMidPeriod ? (
+            <>
+              from <b>{countsFromLabel(raffle)}</b> on
+            </>
+          ) : (
+            <>on the {periodLabel(raffle.periodStartsAt, raffle.periodEndsAt)} leaderboard</>
+          )}{' '}
+          is a numbered ticket. One winner is
           drawn {raffle.drawAt ? `on ${dateShort(raffle.drawAt)}` : 'on Christmas Day'}.
         </p>
 
@@ -135,8 +143,11 @@ export default async function ChristmasPage() {
         </div>
         <ol className="xhow">
           <li>
-            <b>Wager under MATTYSPINS.</b> Every {money(raffle.ticketWager)} on the{' '}
-            {periodLabel(raffle.periodStartsAt, raffle.periodEndsAt)} leaderboard earns one ticket: $
+            <b>Wager under MATTYSPINS.</b> Every {money(raffle.ticketWager)}{' '}
+            {raffle.countsFromMidPeriod
+              ? `wagered from ${countsFromLabel(raffle)} on`
+              : `on the ${periodLabel(raffle.periodStartsAt, raffle.periodEndsAt)} leaderboard`}{' '}
+            earns one ticket: $
             {(raffle.ticketWager * 4).toLocaleString('en-US')} is four tickets. Tickets are issued automatically every few
             minutes, straight from Razed.
           </li>
@@ -146,7 +157,7 @@ export default async function ChristmasPage() {
           </li>
           <li>
             <b>Have at least {money(MIN_WIN_WAGER)} wagered.</b> To win, you need at least {money(MIN_WIN_WAGER)} wagered
-            under MATTYSPINS on the current leaderboard. The winner&rsquo;s wager is checked live on stream, and if it is
+            under MATTYSPINS {raffle.countsFromMidPeriod ? `since ${countsFromLabel(raffle)}` : 'on the current leaderboard'}. The winner&rsquo;s wager is checked live on stream, and if it is
             under {money(MIN_WIN_WAGER)}, another number is drawn.
           </li>
           <li>
@@ -333,7 +344,8 @@ function YourTickets({
         </div>
         <div className="xm-meta">
           <span>
-            Wagered this board: <b>{money(mine.wagered)}</b>
+            Wagered {raffle.countsFromMidPeriod ? `since ${countsFromLabel(raffle)}` : 'this board'}:{' '}
+            <b>{money(mine.wagered)}</b>
           </span>
           {issuing ? (
             <>
