@@ -5,6 +5,7 @@ import { staffRole } from '@/lib/admin-gate';
 import { dateShort, money, periodLabel, relativeTime } from '@/lib/format';
 import { currentPeriod } from '@/lib/store/periods';
 import {
+  MIN_WIN_WAGER,
   PLACES,
   featuredXmasRaffle,
   holdersOf,
@@ -26,8 +27,9 @@ const STATUS_LABEL = {
 
 /**
  * Running the Christmas raffle: open it, let the sync issue tickets, close the
- * tickets on the day, then enter a randomly picked number for each place. The
- * holder of that number is the winner, looked up here.
+ * tickets on the day, then enter a randomly picked number. The holder of that
+ * number is the winner, looked up here; if they are under the minimum wager,
+ * the streamer repicks.
  */
 export default async function AdminChristmasPage() {
   // The layout's sign-in screen hides this page but would not stop its data being sent.
@@ -114,10 +116,10 @@ export default async function AdminChristmasPage() {
               <h2 style={{ fontSize: 15, marginBottom: 6 }}>The draw</h2>
               <p className="small muted" style={{ marginBottom: 12 }}>
                 {raffle.status === 'open'
-                  ? 'Close the tickets first, so the range is fixed. Then pick a number at random for each place and pull it.'
-                  : `Pick a number from #1 to #${raffle.ticketCount.toLocaleString('en-US')} at random and pull it. Whoever holds that ticket wins. One prize per person: if the number belongs to someone who already won, pick again.`}
+                  ? 'Close the tickets first, so the range is fixed. Then pick a number at random and pull it.'
+                  : `Pick a number from #1 to #${raffle.ticketCount.toLocaleString('en-US')} at random and pull it. Whoever holds that ticket wins, if they have at least ${money(MIN_WIN_WAGER)} wagered on this board. If they do not, press Repick winner and pull another number.`}
               </p>
-              <div className="xdraw">
+              <div className={`xdraw${PLACES.length === 1 ? ' one' : ''}`}>
                 {PLACES.map((place) => {
                   const won = winners.find((w) => w.place === place);
                   return (
@@ -128,6 +130,7 @@ export default async function AdminChristmasPage() {
                       label={ordinal(place)}
                       prize={raffle.prizes[place - 1]}
                       total={raffle.ticketCount}
+                      minWager={MIN_WIN_WAGER}
                       open={raffle.status === 'closed'}
                       winner={
                         won
@@ -136,6 +139,7 @@ export default async function AdminChristmasPage() {
                               razedUsername: won.razedUsername,
                               member: won.member?.username ?? null,
                               tickets: won.tickets,
+                              wagered: won.wagered,
                             }
                           : null
                       }

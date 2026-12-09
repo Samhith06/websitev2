@@ -4,6 +4,7 @@ import { currentUser } from '@/lib/player';
 import { dateShort, maskUsername, money, periodLabel, relativeTime } from '@/lib/format';
 import {
   featuredXmasRaffle,
+  MIN_WIN_WAGER,
   ordinal,
   PLACES,
   rangeLabel,
@@ -22,7 +23,7 @@ import { XmasTicket } from '@/components/site/xmas/XmasTicket';
 export const metadata: Metadata = {
   title: 'Christmas Raffle',
   description:
-    'Every $500 wagered under code MATTYSPINS on this month’s leaderboard is a numbered ticket. Three winners are drawn on Christmas Day.',
+    'Every $500 wagered under code MATTYSPINS on this month’s leaderboard is a numbered ticket. One winner is drawn on Christmas Day for a $100 bonus buy.',
 };
 
 export const dynamic = 'force-dynamic';
@@ -77,7 +78,7 @@ export default async function ChristmasPage() {
         </h1>
         <p className="xh-sub">
           Every <b>{money(raffle.ticketWager)}</b> you wager under code <b>MATTYSPINS</b> on the{' '}
-          {periodLabel(raffle.periodStartsAt, raffle.periodEndsAt)} leaderboard is a numbered ticket. Three winners are
+          {periodLabel(raffle.periodStartsAt, raffle.periodEndsAt)} leaderboard is a numbered ticket. One winner is
           drawn {raffle.drawAt ? `on ${dateShort(raffle.drawAt)}` : 'on Christmas Day'}.
         </p>
 
@@ -144,8 +145,13 @@ export default async function ChristmasPage() {
             yours. Link your Razed account on your profile to see yours here.
           </li>
           <li>
-            <b>Three winners on Christmas Day.</b> Tickets close before the draw, so the range is fixed. Then a number is
-            picked at random for 3rd, 2nd and 1st place, and whoever holds it wins. One prize per person.
+            <b>Have at least {money(MIN_WIN_WAGER)} wagered.</b> To win, you need at least {money(MIN_WIN_WAGER)} wagered
+            under MATTYSPINS on the current leaderboard. The winner&rsquo;s wager is checked live on stream, and if it is
+            under {money(MIN_WIN_WAGER)}, another number is drawn.
+          </li>
+          <li>
+            <b>One winner on Christmas Day.</b> Tickets close before the draw, so the range is fixed. Then a number is
+            picked at random, and whoever holds it wins {raffle.prizes[0] ? `the ${raffle.prizes[0]}` : 'the prize'}.
           </li>
         </ol>
       </section>
@@ -195,10 +201,10 @@ function StatusPill({ raffle }: { raffle: XmasRaffle }) {
 }
 
 function Prizes({ raffle, winners }: { raffle: XmasRaffle; winners: Winner[] }) {
-  // 2nd, 1st, 3rd: the podium order.
-  const order = [2, 1, 3] as const;
+  // 2nd, 1st, 3rd is the podium order; with one winner it is just 1st.
+  const order = PLACES.length === 1 ? PLACES : ([2, 1, 3] as const).filter((p) => (PLACES as readonly number[]).includes(p));
   return (
-    <div className="xprizes">
+    <div className={`xprizes${order.length === 1 ? ' one' : ''}`}>
       {order.map((place) => {
         const won = winners.find((w) => w.place === place);
         return (
@@ -231,7 +237,7 @@ function WinnersBoard({ raffle, winners, drawing }: { raffle: XmasRaffle; winner
           <h2>The winning tickets</h2>
         </div>
       </div>
-      <div className="xwinners">
+      <div className={`xwinners${PLACES.length === 1 ? ' one' : ''}`}>
         {PLACES.map((place) => {
           const won = winners.find((w) => w.place === place);
           return (
