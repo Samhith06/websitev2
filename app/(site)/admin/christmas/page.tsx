@@ -6,6 +6,7 @@ import { dateShort, money, periodLabel, relativeTime } from '@/lib/format';
 import { currentPeriod } from '@/lib/store/periods';
 import {
   MIN_WIN_WAGER,
+  countsFromLabel,
   PLACES,
   featuredXmasRaffle,
   holdersOf,
@@ -83,6 +84,9 @@ export default async function AdminChristmasPage() {
               <b style={{ fontSize: 15, marginRight: 4 }}>{raffle.title}</b>
               <span className={`tag ${live ? 'blue' : ''}`}>{STATUS_LABEL[raffle.status]}</span>
               <span className="tag">{periodLabel(raffle.periodStartsAt, raffle.periodEndsAt)} board</span>
+              {raffle.countsFromMidPeriod ? (
+                <span className="tag">Counting from {countsFromLabel(raffle)}</span>
+              ) : null}
               <span className="tag gold">{money(raffle.ticketWager)} per ticket</span>
               {raffle.drawAt ? <span className="tag">Draw {dateShort(raffle.drawAt)}</span> : null}
             </div>
@@ -117,7 +121,7 @@ export default async function AdminChristmasPage() {
               <p className="small muted" style={{ marginBottom: 12 }}>
                 {raffle.status === 'open'
                   ? 'Close the tickets first, so the range is fixed. Then pick a number at random and pull it.'
-                  : `Pick a number from #1 to #${raffle.ticketCount.toLocaleString('en-US')} at random and pull it. Whoever holds that ticket wins, if they have at least ${money(MIN_WIN_WAGER)} wagered on this board. If they do not, press Repick winner and pull another number.`}
+                  : `Pick a number from #1 to #${raffle.ticketCount.toLocaleString('en-US')} at random and pull it. Whoever holds that ticket wins, if they have at least ${money(MIN_WIN_WAGER)} wagered${raffle.countsFromMidPeriod ? ` since ${countsFromLabel(raffle)}` : ' on this board'}. If they do not, press Repick winner and pull another number.`}
               </p>
               <div className={`xdraw${PLACES.length === 1 ? ' one' : ''}`}>
                 {PLACES.map((place) => {

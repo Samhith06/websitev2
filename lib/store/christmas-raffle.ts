@@ -53,6 +53,13 @@ export type XmasRaffle = {
   periodId: number;
   periodStartsAt: string;
   periodEndsAt: string;
+  /**
+   * When wagering starts to count for tickets: the period's start, unless the
+   * raffle was restarted part-way (migration 030).
+   */
+  countsFrom: string;
+  /** Whether countsFrom is later than the period's start. */
+  countsFromMidPeriod: boolean;
   ticketWager: number;
   /** Index 0 is 1st place. Always three long. */
   prizes: string[];
@@ -74,6 +81,7 @@ type RaffleRow = {
   period_id: string;
   starts_at: Date;
   ends_at: Date;
+  counts_from: Date;
   ticket_wager: string;
   prizes: string[];
   prize_notes: string[] | null;
@@ -88,7 +96,8 @@ type RaffleRow = {
 };
 
 const RAFFLE_SELECT = `
-  SELECT r.id::text, r.title, r.period_id::text, p.starts_at, p.ends_at, r.ticket_wager::text,
+  SELECT r.id::text, r.title, r.period_id::text, p.starts_at, p.ends_at,
+         GREATEST(COALESCE(r.counts_from, p.starts_at), p.starts_at) AS counts_from, r.ticket_wager::text,
          r.prizes, r.prize_notes, r.status, r.draw_at, r.synced_at, r.created_at, r.closed_at, r.finished_at,
          (SELECT COUNT(*) FROM xmas_raffle_tickets t WHERE t.raffle_id = r.id)::text AS ticket_count,
          (SELECT COUNT(DISTINCT t.razed_key) FROM xmas_raffle_tickets t WHERE t.raffle_id = r.id)::text AS holder_count
@@ -103,6 +112,8 @@ function toRaffle(r: RaffleRow): XmasRaffle {
     periodId: Number(r.period_id),
     periodStartsAt: r.starts_at.toISOString(),
     periodEndsAt: r.ends_at.toISOString(),
+    countsFrom: r.counts_from.toISOString(),
+    countsFromMidPeriod: r.counts_from.getTime() > r.starts_at.getTime(),
     ticketWager: Number(r.ticket_wager),
     prizes: three(r.prizes),
     prizeNotes: three(r.prize_notes),
@@ -165,7 +176,8 @@ export type SyncResult =
   | { ok: false; error: string };
 
 /**
- * Read the period's board from Razed and issue every ticket now owed.
+ * Read the period's board from Razed, from the raffle's countsFrom, and issue
+ * every ticket now owed.
  *
  * New numbers go to the biggest wagerers first within one sync, then by name,
  * so a sync is reproducible from the board it read. Tickets are never taken
@@ -177,7 +189,7 @@ export async function syncXmasTickets(raffleId?: number): Promise<SyncResult> {
   if (raffle.status !== 'open') return { ok: false, error: 'Tickets are closed for this raffle.' };
 
   const feed = await fetchRazedLeaderboard({
-    from: raffle.periodStartsAt.slice(0, 10),
+    from: raffle.countsFrom.slice(0, 10),
     to: raffle.periodEndsAt.slice(0, 10),
     top: BOARD_DEPTH,
     revalidate: 0,
@@ -254,6 +266,11 @@ async function raffleByIdOrNull(id: number): Promise<XmasRaffle | null> {
 /* -------------------------------------------------------------------------- */
 /* Reading tickets                                                            */
 /* -------------------------------------------------------------------------- */
+
+/** "9 Dec": the day a raffle started counting, for its copy. */
+export function countsFromLabel(raffle: XmasRaffle): string {
+  return new Date(raffle.countsFrom).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+}
 
 /** Ticket numbers folded into runs: [1,2,3,7] → [[1,3],[7,7]]. */
 export function toRanges(numbers: number[]): Array<[number, number]> {

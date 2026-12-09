@@ -38,16 +38,20 @@ if (!process.env.DATABASE_URL) {
 
 /* Razed, faked: whatever `board` holds is the period's standings. */
 let board: Array<{ username: string; wagered: number }> = [];
+/** The `from` of the last board read, to check which window a sync asked for. */
+let lastFrom = '';
 process.env.RAZED_REFERRAL_KEY ||= 'smoke';
-globalThis.fetch = (async () =>
-  new Response(
+globalThis.fetch = (async (input: RequestInfo | URL) => {
+  lastFrom = new URL(String(input)).searchParams.get('from') ?? '';
+  return new Response(
     JSON.stringify({
       data: board.map((r) => ({ username: r.username, wagered: r.wagered.toFixed(18) })),
       total: board.length,
       last_page: 1,
     }),
     { status: 200, headers: { 'content-type': 'application/json' } },
-  )) as typeof fetch;
+  );
+}) as typeof fetch;
 
 const stamp = Date.now().toString(36);
 const name = (n: string) => `${n}_${stamp}`;
@@ -117,6 +121,11 @@ check('only the newly owed ticket is issued', second.ok && second.issued === 1 &
 check('the new ticket takes the next number', (await numbersOf(name('Snowy'))).join() === '21,22,23,24,25,28');
 const third = await xmas.syncXmasTickets(raffle.id);
 check('a repeat sync issues nothing', third.ok && third.issued === 0);
+check(
+  'with no counts_from, the board is read from the period start',
+  lastFrom === `${raffle.periodStartsAt.slice(0, 10)} 00:00:00` && !raffle.countsFromMidPeriod,
+  lastFrom,
+);
 
 board[0].wagered = 9_000; // restated downwards
 await xmas.syncXmasTickets(raffle.id);
@@ -149,20 +158,42 @@ check('no tickets after closing', !late.ok);
 
 const w1 = await xmas.pullWinner({ raffleId: raffle.id, place: 1, ticketNumber: 28, by: 'smoke' });
 check('the holder of the number wins', w1.razedUsername === name('Snowy') && w1.member?.userId === Number(user.id));
-await refuses('one prize per person', () => xmas.pullWinner({ raffleId: raffle.id, place: 2, ticketNumber: 22, by: 'smoke' }), /One prize per person/);
-await refuses('an unheld number is refused', () => xmas.pullWinner({ raffleId: raffle.id, place: 2, ticketNumber: 99, by: 'smoke' }), /Nobody holds ticket #99/);
-await refuses('a filled place is refused', () => xmas.pullWinner({ raffleId: raffle.id, place: 1, ticketNumber: 3, by: 'smoke' }), /already ticket #28/);
-await xmas.pullWinner({ raffleId: raffle.id, place: 2, ticketNumber: 3, by: 'smoke' });
-await xmas.pullWinner({ raffleId: raffle.id, place: 3, ticketNumber: 26, by: 'smoke' });
-check('three places finish the draw', (await xmas.featuredXmasRaffle())?.status === 'drawn');
-await xmas.undoWinner(raffle.id, 3);
-check('undo reopens the draw', (await xmas.liveXmasRaffle())?.status === 'closed');
-await xmas.pullWinner({ raffleId: raffle.id, place: 3, ticketNumber: 29, by: 'smoke' });
+// One winner (PLACES): pulling 1st finishes the draw.
+check('one winner finishes the draw', (await xmas.featuredXmasRaffle())?.status === 'drawn');
+await refuses('no second pull once drawn', () => xmas.pullWinner({ raffleId: raffle.id, place: 1, ticketNumber: 3, by: 'smoke' }), /already been drawn/);
+await xmas.undoWinner(raffle.id, 1);
+check('repick reopens the draw', (await xmas.liveXmasRaffle())?.status === 'closed');
+await refuses('an unheld number is refused', () => xmas.pullWinner({ raffleId: raffle.id, place: 1, ticketNumber: 99, by: 'smoke' }), /Nobody holds ticket #99/);
+await xmas.pullWinner({ raffleId: raffle.id, place: 1, ticketNumber: 3, by: 'smoke' });
 const winners = await xmas.winnersOf(raffle.id);
-check('winners read back in place order', winners.map((w) => w.ticketNumber).join() === '28,3,29');
+check('the repicked winner reads back', winners.map((w) => w.ticketNumber).join() === '3');
+
+await write(`UPDATE xmas_raffles SET status = 'cancelled' WHERE id = $1`, [raffle.id]);
+
+console.log('\n== Counting from a later day ==');
+const later = await xmas.createXmasRaffle({
+  title: 'Smoke Raffle Later',
+  periodId: Number(period.id),
+  ticketWager: 500,
+  prizes: ['$100 bonus buy', '', ''],
+  drawAt: null,
+  by: 'smoke',
+});
+const startDay = new Date(later.periodStartsAt);
+const midDay = new Date(startDay.getTime() + 8 * 86_400_000).toISOString().slice(0, 10);
+await write(`UPDATE xmas_raffles SET counts_from = $2 WHERE id = $1`, [later.id, `${midDay}T00:00:00Z`]);
+board = [{ username: name('Late'), wagered: 1_200 }];
+const laterSync = await xmas.syncXmasTickets(later.id);
+check('a raffle counting from a later day reads the board from that day', lastFrom === `${midDay} 00:00:00`, lastFrom);
+check('tickets from that day are issued from #1', laterSync.ok && laterSync.issued === 2 && laterSync.total === 2, JSON.stringify(laterSync));
+const laterRead = (await xmas.liveXmasRaffle())!;
+check('the raffle knows it counts from mid-period', laterRead.countsFromMidPeriod && laterRead.countsFrom.startsWith(midDay));
+await write(`UPDATE xmas_raffles SET counts_from = $2 WHERE id = $1`, [later.id, '2000-01-01T00:00:00Z']);
+const clamped = (await xmas.liveXmasRaffle())!;
+check('counts_from before the period clamps to the period start', clamped.countsFrom === clamped.periodStartsAt && !clamped.countsFromMidPeriod);
 
 // Leave the database as we found it: nothing live.
-await write(`UPDATE xmas_raffles SET status = 'cancelled' WHERE id = $1`, [raffle.id]);
+await write(`UPDATE xmas_raffles SET status = 'cancelled' WHERE id = $1`, [later.id]);
 
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll checks passed.');
 process.exit(failures ? 1 : 0);
