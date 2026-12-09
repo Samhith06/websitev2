@@ -1,6 +1,7 @@
 import 'server-only';
 import { one } from '@/lib/db';
 import type { LiveGames } from '@/lib/nav';
+import { xmasRaffleInNav } from './christmas-raffle';
 
 /**
  * Which stream games are running, for the primary nav. One small query, since
@@ -30,6 +31,7 @@ export async function liveGames(): Promise<LiveGames> {
               EXISTS (SELECT 1 FROM tourney_games WHERE status <> 'finished') AS tourney,
               EXISTS (SELECT 1 FROM split_steal_events WHERE status IN ('open', 'choosing')) AS split_steal`,
     );
+    const xmas = await xmasRaffleInNav();
     return {
       hunt: row?.hunt ?? false,
       bingo: row?.bingo ?? false,
@@ -38,10 +40,11 @@ export async function liveGames(): Promise<LiveGames> {
       battle: row?.battle ?? false,
       tourney: row?.tourney ?? false,
       splitSteal: row?.split_steal ?? false,
+      xmas,
     };
   } catch (error) {
     console.error('[nav] could not read live stream games', error);
-    return { hunt: false, bingo: false, koth: false, raid: false, battle: false, tourney: false, splitSteal: false };
+    return { hunt: false, bingo: false, koth: false, raid: false, battle: false, tourney: false, splitSteal: false, xmas: false };
   }
 }
 

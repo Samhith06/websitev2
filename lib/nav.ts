@@ -22,7 +22,8 @@ export type NavIconName =
   | 'sword'
   | 'banner'
   | 'bracket'
-  | 'split';
+  | 'split'
+  | 'gift';
 
 export type NavItem = {
   href: string;
@@ -45,6 +46,7 @@ const RAID: NavItem = { href: '/raid', label: 'Boss Raid', short: 'Raid', icon: 
 const BATTLE: NavItem = { href: '/battle', label: 'Team Battle', short: 'Battle', icon: 'banner' };
 const TOURNEY: NavItem = { href: '/tournament', label: 'Tournament', short: 'Cup', icon: 'bracket' };
 const SPLIT: NavItem = { href: '/split-or-steal', label: 'Split or Steal', short: 'Split', icon: 'split' };
+const XMAS: NavItem = { href: '/christmas', label: 'Christmas Raffle', short: 'Xmas', icon: 'gift' };
 
 /**
  * Which stream games are running right now. Bingo, king of the hill, the boss
@@ -61,6 +63,8 @@ export type LiveGames = {
   tourney: boolean;
   /** A Split or Steal event, from entries opening until the last pair is revealed. */
   splitSteal: boolean;
+  /** The Christmas raffle, while tickets issue and are drawn, and a week after. */
+  xmas: boolean;
 };
 
 export function navFor(live: LiveGames): NavItem[] {
@@ -75,6 +79,7 @@ export function navFor(live: LiveGames): NavItem[] {
     ...(live.battle ? [BATTLE] : []),
     ...(live.tourney ? [TOURNEY] : []),
     ...(live.splitSteal ? [SPLIT] : []),
+    ...(live.xmas ? [XMAS] : []),
     GAMES,
     RAFFLES,
     STORE,

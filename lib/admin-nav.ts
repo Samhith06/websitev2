@@ -1,5 +1,5 @@
 /**
- * The staff area's twenty-three screens, in four groups.
+ * The staff area's twenty-four screens, in four groups.
  *
  * Moderation first because it is the work: those are what a mod has open
  * during a stream. Stream games next — the hunt, bingo, king of the hill, boss
@@ -25,6 +25,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: '/admin/claims', label: 'Milestone claims', group: 'work' },
   { href: '/admin/milestones', label: 'Milestone tiers', group: 'work', ownerOnly: true },
   { href: '/admin/raffles', label: 'Raffles', group: 'work' },
+  { href: '/admin/christmas', label: 'Christmas raffle', group: 'work' },
   { href: '/admin/store', label: 'Store', group: 'work' },
   { href: '/admin/clips', label: 'Clips', group: 'work' },
   { href: '/admin/hunt', label: 'Bonus hunt', group: 'games' },
