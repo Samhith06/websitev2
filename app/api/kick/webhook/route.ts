@@ -10,6 +10,8 @@ import {
 } from '@/lib/store/accounts';
 import { openWindow, streamWentLive, streamWentOffline } from '@/lib/store/presence';
 import { parseHuntCommand } from '@/lib/hunt-commands';
+import { canUseAddCommand, parseAddCommand } from '@/lib/add-command';
+import { grantFromChat } from '@/lib/store/chat-grants';
 import { submitGuess, submitRequest } from '@/lib/store/hunts';
 import { liveCard, submitBingoRequest } from '@/lib/store/bingo';
 import { liveGame, submitKothRequest } from '@/lib/store/koth';
@@ -77,7 +79,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    await handle(eventType, payload);
+    await handle(eventType, payload, messageId);
   } catch (error) {
     console.error(`[kick] ${eventType} failed`, error);
     // Let Kick retry, and drop the de-dupe row so the retry is not swallowed.
@@ -90,10 +92,10 @@ export async function POST(request: Request) {
   return NextResponse.json({ ok: true });
 }
 
-async function handle(eventType: string, payload: unknown): Promise<void> {
+async function handle(eventType: string, payload: unknown, messageId: string): Promise<void> {
   switch (eventType) {
     case 'chat.message.sent':
-      return onChatMessage(payload);
+      return onChatMessage(payload, messageId);
     case 'livestream.status.updated':
       return onStreamStatus(payload);
     case 'channel.subscription.new':
@@ -113,7 +115,7 @@ async function handle(eventType: string, payload: unknown): Promise<void> {
  * message carrying a code is the linking message, and earning starts at the
  * next one.
  */
-async function onChatMessage(payload: unknown): Promise<void> {
+async function onChatMessage(payload: unknown, messageId: string): Promise<void> {
   const message = parseChatMessage(payload);
   if (!message) {
     console.warn('[kick] chat.message.sent did not match a shape we recognise');
@@ -121,6 +123,7 @@ async function onChatMessage(payload: unknown): Promise<void> {
   }
 
   await onHuntCommand(message);
+  await onAddCommand(message, messageId);
 
   const code = findVerificationCode(message.content);
   if (code) {
@@ -184,6 +187,39 @@ async function onHuntCommand(message: { senderId: string; senderUsername: string
     );
   } catch (error) {
     console.error(`[kick] ${command.kind} from ${message.senderUsername} failed`, error);
+  }
+}
+
+/**
+ * `!add @name 500` — only the chatters on the allow-list in
+ * `lib/add-command.ts` can use it; from anyone else it is ignored without a
+ * word. Logged and swallowed on failure like the hunt commands, and the
+ * message id makes a retried delivery a no-op rather than a second payment.
+ */
+async function onAddCommand(
+  message: { senderUsername: string; content: string },
+  messageId: string,
+) {
+  if (!canUseAddCommand(message.senderUsername)) return;
+  const command = parseAddCommand(message.content);
+  if (!command) {
+    if (/^\s*!add\b/i.test(message.content)) {
+      console.log(`[kick] !add from ${message.senderUsername} did not parse: ${message.content.slice(0, 80)}`);
+    }
+    return;
+  }
+  try {
+    const outcome = await grantFromChat({
+      giverUsername: message.senderUsername,
+      targetUsername: command.username,
+      amount: command.amount,
+      messageId,
+    });
+    console.log(
+      `[kick] !add from ${message.senderUsername}: ${outcome.ok ? outcome.detail : `refused (${outcome.reason}, ${command.username})`}`,
+    );
+  } catch (error) {
+    console.error(`[kick] !add from ${message.senderUsername} failed`, error);
   }
 }
 
