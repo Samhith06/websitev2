@@ -161,6 +161,7 @@ import {
   revealPairs,
 } from '@/lib/store/split-steal';
 import {
+  PLACES,
   XmasRaffleError,
   cancelXmasRaffle,
   closeXmasTickets,
@@ -2893,14 +2894,15 @@ export async function openXmasRaffle(formData: FormData): Promise<Outcome> {
   const title = String(formData.get('title') ?? '').trim() || 'The Christmas Raffle';
   const wagerText = String(formData.get('ticketWager') ?? '').replace(/[$,\s]/g, '');
   const ticketWager = /^\d+(\.\d{1,2})?$/.test(wagerText) ? Number(wagerText) : NaN;
-  const prizes = [1, 2, 3].map((p) => String(formData.get(`prize${p}`) ?? '').trim()) as [string, string, string];
-  const prizeNotes = [1, 2, 3].map((p) => String(formData.get(`note${p}`) ?? '').trim()) as [string, string, string];
+  // One winner, so one prize; the columns keep three slots, the rest left empty.
+  const prizes = [String(formData.get('prize1') ?? '').trim(), '', ''] as [string, string, string];
+  const prizeNotes = [String(formData.get('note1') ?? '').trim(), '', ''] as [string, string, string];
   const drawText = String(formData.get('drawAt') ?? '').trim();
   const drawAt = drawText ? new Date(`${drawText}T00:00:00Z`) : null;
 
   if (title.length > 80) return { ok: false, error: 'Keep the name under 80 characters.' };
   if (!(ticketWager >= 1) || ticketWager > 1_000_000) return { ok: false, error: 'Enter the wager per ticket in dollars, e.g. 500.' };
-  if (prizes.some((p) => !p)) return { ok: false, error: 'Fill in a prize for 1st, 2nd and 3rd place.' };
+  if (!prizes[0]) return { ok: false, error: 'Fill in the prize.' };
   if (prizes.some((p) => p.length > 40)) return { ok: false, error: 'Keep each prize under 40 characters: the detail goes in the line under it.' };
   if (prizeNotes.some((p) => p.length > 120)) return { ok: false, error: 'Keep each prize detail under 120 characters.' };
   if (drawAt && Number.isNaN(drawAt.getTime())) return { ok: false, error: 'That draw date is not a date.' };
@@ -2955,21 +2957,22 @@ export async function reopenXmasRaffleTickets(raffleId: number): Promise<Outcome
 
 export async function pullXmasWinner(raffleId: number, place: number, ticketText: string): Promise<Outcome> {
   const ticketNumber = Number(String(ticketText).replace(/[#,\s]/g, ''));
-  if (place !== 1 && place !== 2 && place !== 3) return { ok: false, error: 'Pick 1st, 2nd or 3rd place.' };
+  if (!(PLACES as readonly number[]).includes(place)) return { ok: false, error: 'There is one winner: draw 1st place.' };
   if (!Number.isInteger(ticketNumber) || ticketNumber < 1) return { ok: false, error: 'Enter a ticket number, e.g. 214.' };
   const detail: Record<string, unknown> = { place, ticketNumber };
   return xmasAction('any', 'xmas.winner', String(raffleId), detail, async (who) => {
     const won = await pullWinner({ raffleId, place: place as Place, ticketNumber, by: who.name });
     detail.razedUsername = won.razedUsername;
-    return `${ordinal(place)} place: ticket #${ticketNumber}, held by ${won.razedUsername}${won.member ? ` (${won.member.username})` : ''}.`;
+    detail.wagered = won.wagered;
+    return `Ticket #${ticketNumber}, held by ${won.razedUsername}${won.member ? ` (${won.member.username})` : ''}, ${money(won.wagered)} wagered on this board.`;
   });
 }
 
 export async function undoXmasWinner(raffleId: number, place: number): Promise<Outcome> {
-  if (place !== 1 && place !== 2 && place !== 3) return { ok: false, error: 'Pick 1st, 2nd or 3rd place.' };
+  if (!(PLACES as readonly number[]).includes(place)) return { ok: false, error: 'There is one winner: draw 1st place.' };
   return xmasAction('any', 'xmas.winner.undone', String(raffleId), { place }, async () => {
     await undoWinner(raffleId, place as Place);
-    return `${ordinal(place)} place cleared. Enter another number to draw it again.`;
+    return 'Winner cleared. Pick another number and pull it.';
   });
 }
 

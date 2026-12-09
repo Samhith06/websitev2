@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { money } from '@/lib/format';
 import {
   cancelXmasRaffleAction,
   closeXmasRaffleTickets,
@@ -34,12 +35,8 @@ function NoteText({ note }: { note: Note }) {
   );
 }
 
-/** The prizes as planned: 1st takes 60% of the monthly bonus, 2nd and 3rd split a bonus buy with the other 40%. */
-const PRIZE_DEFAULTS = [
-  ['1', '1st place', '60%', "of Matty's monthly bonus"],
-  ['2', '2nd place', 'Bonus buy', "Split with 3rd: a bonus buy funded by 40% of Matty's monthly bonus"],
-  ['3', '3rd place', 'Bonus buy', "Split with 2nd: a bonus buy funded by 40% of Matty's monthly bonus"],
-] as const;
+/** One winner, one prize. */
+const PRIZE_DEFAULTS = [['1', 'The prize', '$100 bonus buy', 'For the one winner, drawn live on stream']] as const;
 
 const row = { display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' } as const;
 
@@ -67,7 +64,7 @@ export function OpenXmasForm({ periodLabel, year }: { periodLabel: string; year:
         </div>
       </div>
       <p className="small muted" style={{ margin: '14px 0 0' }}>
-        Each prize has a short headline, shown big, and a line under it saying what it is.
+        The prize has a short headline, shown big, and a line under it saying what it is.
       </p>
       {PRIZE_DEFAULTS.map(([n, label, prize, note]) => (
         <div key={n} style={{ ...row, marginTop: 10 }}>
@@ -165,7 +162,8 @@ export function ReopenSwitch({ raffleId, canReopen, isOwner }: { raffleId: numbe
 
 /**
  * One place's slot in the draw: a number box while it is empty, the winner and
- * an undo once it is filled. "Random" fills the box from 1..total for an admin
+ * a repick once it is filled. The winner's wager is shown against the minimum
+ * so the streamer can check it on stream and repick if it falls short. "Random" fills the box from 1..total for an admin
  * who has nothing else to pick with; it is only a suggestion until pulled.
  */
 export function DrawSlot({
@@ -175,6 +173,7 @@ export function DrawSlot({
   prize,
   total,
   winner,
+  minWager,
   open,
 }: {
   raffleId: number;
@@ -182,7 +181,15 @@ export function DrawSlot({
   label: string;
   prize: string;
   total: number;
-  winner: { ticketNumber: number; razedUsername: string; member: string | null; tickets: number } | null;
+  winner: {
+    ticketNumber: number;
+    razedUsername: string;
+    member: string | null;
+    tickets: number;
+    wagered: number;
+  } | null;
+  /** The least a winner must have wagered on the board. */
+  minWager: number;
   /** Whether drawing is allowed right now. */
   open: boolean;
 }) {
@@ -205,18 +212,31 @@ export function DrawSlot({
             <div className="small muted">
               Held {winner.tickets} ticket{winner.tickets === 1 ? '' : 's'}
             </div>
+            <div style={{ marginTop: 6 }}>
+              Wagered this board: <b>{money(winner.wagered)}</b>{' '}
+              {winner.wagered >= minWager ? (
+                <span className="tag green">{money(minWager)}+ ✓</span>
+              ) : (
+                <span className="tag red">Under {money(minWager)}: repick</span>
+              )}
+            </div>
+            <div className="small muted">As of the last ticket sync. Check it live before confirming.</div>
           </div>
           <div>
             <button
-              className="btn ghost sm"
+              className="btn sm"
               disabled={pending}
               onClick={() => {
-                if (window.confirm(`Undo ${label} place (ticket #${winner.ticketNumber})?`)) {
+                if (
+                  window.confirm(
+                    `Repick? Ticket #${winner.ticketNumber} (${winner.razedUsername}) is cleared and you pull another number.`,
+                  )
+                ) {
                   run(() => undoXmasWinner(raffleId, place));
                 }
               }}
             >
-              Undo
+              {pending ? 'Clearing…' : 'Repick winner'}
             </button>
           </div>
         </>

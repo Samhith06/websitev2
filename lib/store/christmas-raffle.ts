@@ -21,8 +21,19 @@ import { linkFor } from './razed-links';
  *     looks up who holds it.
  */
 
-export const PLACES = [1, 2, 3] as const;
+/**
+ * One winner. The tables still allow 1st–3rd (migration 028), so going back to
+ * a podium is this line and the prize form, not a migration.
+ */
+export const PLACES = [1] as const;
 export type Place = (typeof PLACES)[number];
+
+/**
+ * The least a winner must have wagered on the raffle's board. Stated in the
+ * rules and shown to staff at the draw; the streamer checks it on stream and
+ * repicks if it falls short, so nothing here refuses a ticket over it.
+ */
+export const MIN_WIN_WAGER = 5000;
 
 /** How far down the period's board is read. Matches the wager gate. */
 const BOARD_DEPTH = 1000;
@@ -345,6 +356,8 @@ export type Winner = {
   razedUsername: string;
   /** The holder's ticket count, for "won with 1 of their 12 tickets". */
   tickets: number;
+  /** Their wager on the raffle's board at the last sync, for the on-stream check. */
+  wagered: number;
   member: { userId: number; username: string } | null;
   drawnBy: string;
   drawnAt: string;
@@ -356,6 +369,7 @@ export async function winnersOf(raffleId: number): Promise<Winner[]> {
     ticket_number: number;
     razed_username: string;
     tickets: string;
+    wagered: string | null;
     user_id: string | null;
     member_name: string | null;
     drawn_by: string;
@@ -364,6 +378,8 @@ export async function winnersOf(raffleId: number): Promise<Winner[]> {
     `SELECT w.place, w.ticket_number, w.razed_username,
             (SELECT COUNT(*) FROM xmas_raffle_tickets t
               WHERE t.raffle_id = w.raffle_id AND t.razed_key = w.razed_key)::text AS tickets,
+            (SELECT x.wagered::text FROM xmas_raffle_wagers x
+              WHERE x.raffle_id = w.raffle_id AND x.razed_key = w.razed_key) AS wagered,
             l.user_id::text, u.discord_username AS member_name, w.drawn_by, w.drawn_at
        FROM xmas_raffle_winners w
        LEFT JOIN razed_links l ON lower(l.username) = w.razed_key AND l.status = 'approved'
@@ -377,6 +393,7 @@ export async function winnersOf(raffleId: number): Promise<Winner[]> {
     ticketNumber: r.ticket_number,
     razedUsername: r.razed_username,
     tickets: Number(r.tickets),
+    wagered: Number(r.wagered ?? 0),
     member: r.user_id ? { userId: Number(r.user_id), username: r.member_name ?? '' } : null,
     drawnBy: r.drawn_by,
     drawnAt: r.drawn_at.toISOString(),
@@ -411,7 +428,7 @@ export async function pullWinner(input: {
       [input.raffleId, input.place],
     );
     if (taken[0]) {
-      throw new XmasRaffleError(`${ordinal(input.place)} place is already ticket #${taken[0].ticket_number}. Undo it first to redraw.`);
+      throw new XmasRaffleError(`${ordinal(input.place)} place is already ticket #${taken[0].ticket_number}. Repick it first to draw again.`);
     }
 
     const { rows: ticket } = await client.query<{ razed_key: string; razed_username: string }>(
@@ -458,7 +475,11 @@ export async function pullWinner(input: {
   return won!;
 }
 
-/** Take a place back, for a number entered by mistake. Reopens a finished draw. */
+/**
+ * Take a place back so another number can be pulled: for a number entered by
+ * mistake, or a winner who fails the on-stream wager check. Reopens a
+ * finished draw.
+ */
 export async function undoWinner(raffleId: number, place: Place): Promise<void> {
   await tx(async (client) => {
     const { rows: ev } = await client.query<{ status: XmasStatus }>(

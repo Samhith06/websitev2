@@ -9441,6 +9441,11 @@ a.acc:hover .chev {
   box-shadow: 0 24px 60px -30px rgba(255, 209, 102, 0.55);
 }
 
+/* One winner: a single prize card, centred. */
+.xprizes.one { grid-template-columns: minmax(0, 420px); justify-content: center; }
+.xwinners.one { grid-template-columns: minmax(0, 420px); justify-content: center; }
+.xdraw.one { grid-template-columns: minmax(0, 460px); }
+
 .xprize.p2 { --rib: linear-gradient(90deg, #1f7a50, #3ddc97, #1f7a50); }
 .xprize.p3 { --rib: linear-gradient(90deg, #6e0f22, #ff5c7a, #6e0f22); }
 
