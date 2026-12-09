@@ -9136,3 +9136,885 @@ a.acc:hover .chev {
   .ss-pair .ss-side:last-child { grid-column: 2; }
   .ss-choice b { font-size: 24px; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   The Christmas raffle
+   ───────────────────────────────────────────────────────────────────────────
+   A winter night over the usual ground: aurora ribbons in pine, berry and
+   candle gold, snow in three depths, a pine ridge, and a string of lights
+   over the hero. The system's rules still hold: square corners on every
+   panel, Archivo throughout, gold is money. The festive colours are the
+   tickets' own, and stay on the tickets.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.xmas-sky {
+  --x-berry: #c22a45;
+  --x-berry-deep: #6e0f22;
+  --x-pine: #1f7a50;
+  --x-pine-deep: #0b3824;
+  --x-night: #24386a;
+  --x-night-deep: #0d1630;
+  --x-snow: #eef4ff;
+
+  position: fixed;
+  inset: 0;
+  /* Rendered inside .shell's stacking context: -1 puts it behind the page's
+     content there, and the context itself sits over the site's ambient
+     layer, so the roulette wheel sits this page out. */
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 70% at 50% -10%, rgba(36, 56, 106, 0.55), transparent 60%),
+    linear-gradient(180deg, #0b1020 0%, #0d1424 45%, #0a1410 100%);
+}
+
+.xmas-aurora i {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(40px);
+  will-change: transform, opacity;
+}
+
+.xmas-aurora i:nth-child(1) {
+  width: 80vmax;
+  height: 26vmax;
+  left: -20vmax;
+  top: -6vmax;
+  background: radial-gradient(closest-side, rgba(61, 220, 151, 0.22), rgba(61, 220, 151, 0));
+  animation: xmas-ribbon-a 26s ease-in-out infinite alternate;
+}
+
+.xmas-aurora i:nth-child(2) {
+  width: 70vmax;
+  height: 22vmax;
+  right: -24vmax;
+  top: 8vh;
+  background: radial-gradient(closest-side, rgba(194, 42, 69, 0.2), rgba(194, 42, 69, 0));
+  animation: xmas-ribbon-b 32s ease-in-out infinite alternate;
+}
+
+.xmas-aurora i:nth-child(3) {
+  width: 50vmax;
+  height: 30vmax;
+  left: 20vw;
+  bottom: -8vmax;
+  background: radial-gradient(closest-side, rgba(255, 209, 102, 0.1), rgba(255, 209, 102, 0));
+  animation: xmas-ribbon-c 40s ease-in-out infinite alternate;
+}
+
+@keyframes xmas-ribbon-a {
+  0% { transform: translate(0, 0) rotate(-6deg) scaleX(1); opacity: 0.7; }
+  100% { transform: translate(18vw, 6vh) rotate(4deg) scaleX(1.25); opacity: 1; }
+}
+
+@keyframes xmas-ribbon-b {
+  0% { transform: translate(0, 0) rotate(8deg); opacity: 0.6; }
+  100% { transform: translate(-16vw, 10vh) rotate(-3deg); opacity: 1; }
+}
+
+@keyframes xmas-ribbon-c {
+  0% { transform: translate(0, 0) scale(0.9); }
+  100% { transform: translate(-10vw, -8vh) scale(1.15); }
+}
+
+.xmas-snow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.xmas-ridge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 110px;
+}
+
+.xmas-ridge .far { fill: #0d1d17; opacity: 0.9; }
+.xmas-ridge .near { fill: #070d0b; }
+
+/* ── Hero ──────────────────────────────────────────────────────────────── */
+
+.xh {
+  position: relative;
+  text-align: center;
+  padding: 64px 0 34px;
+  margin-bottom: 40px;
+  border-bottom: var(--rule);
+}
+
+.xh-eyebrow {
+  color: #ffe3a3;
+}
+
+.xh-title {
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: clamp(44px, 8vw, 96px);
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+  margin: 12px 0 16px;
+  text-shadow: 0 6px 40px rgba(194, 42, 69, 0.35);
+}
+
+.xh-title em {
+  font-style: normal;
+  background: linear-gradient(100deg, #ffd166 10%, #fff3cf 45%, #ffd166 60%, #c79a3c 95%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: xmas-foil 6s linear infinite;
+}
+
+@keyframes xmas-foil {
+  0% { background-position: 100% 0; }
+  100% { background-position: -120% 0; }
+}
+
+.xh-sub {
+  max-width: 640px;
+  margin: 0 auto;
+  color: var(--soft);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.xh-sub b {
+  color: var(--text);
+}
+
+.xh-status {
+  display: flex;
+  gap: 18px;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 26px 0 8px;
+}
+
+.xh-count {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.xh-count-l {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.xpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border: 1px solid var(--edge-2);
+  background: rgba(10, 14, 24, 0.6);
+}
+
+.xpill::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.xpill.live { color: var(--green); border-color: rgba(61, 220, 151, 0.5); }
+.xpill.live::before { animation: xmas-pulse 1.6s ease-in-out infinite; }
+.xpill.draw { color: var(--gold); border-color: rgba(255, 209, 102, 0.55); }
+.xpill.draw::before { animation: xmas-pulse 0.9s ease-in-out infinite; }
+.xpill.done { color: var(--soft); }
+
+@keyframes xmas-pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 currentColor; }
+  50% { opacity: 0.55; box-shadow: 0 0 0 5px transparent; }
+}
+
+/* The string of lights. */
+.xlights {
+  position: absolute;
+  top: -6px;
+  left: 0;
+  right: 0;
+  height: 48px;
+}
+
+.xlights-wire {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 40px;
+}
+
+.xlights-wire path {
+  fill: none;
+  stroke: #1d2a22;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.xlights i {
+  position: absolute;
+  width: 10px;
+  height: 15px;
+  margin-left: -5px;
+  border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%;
+  animation: xmas-twinkle 2.4s ease-in-out infinite;
+}
+
+/* The cap each bulb hangs from. */
+.xlights i::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 2px;
+  width: 6px;
+  height: 5px;
+  background: #3a4640;
+}
+
+.xlights i.b0 { --c: #ff4d6a; }
+.xlights i.b1 { --c: #ffd166; }
+.xlights i.b2 { --c: #3ddc97; }
+.xlights i.b3 { --c: #4aa3ff; }
+
+.xlights i {
+  background: var(--c);
+  box-shadow: 0 0 6px 1px var(--c), 0 0 22px 2px color-mix(in srgb, var(--c) 55%, transparent);
+}
+
+@keyframes xmas-twinkle {
+  0%, 100% { opacity: 1; filter: brightness(1.1); }
+  45% { opacity: 0.35; filter: brightness(0.6); box-shadow: none; }
+}
+
+/* ── Prizes podium ─────────────────────────────────────────────────────── */
+
+.xprizes {
+  display: grid;
+  grid-template-columns: 1fr 1.18fr 1fr;
+  align-items: end;
+  gap: 14px;
+  max-width: 860px;
+  margin: 34px auto 30px;
+}
+
+.xprize {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 22px 16px 18px;
+  border: 1px solid var(--edge);
+  background: linear-gradient(180deg, rgba(23, 26, 34, 0.92), rgba(13, 16, 24, 0.92));
+  overflow: hidden;
+}
+
+.xprize::after {
+  /* A ribbon across the top, like a wrapped box. */
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 4px;
+  background: var(--rib, var(--edge-2));
+}
+
+.xprize.p1 {
+  --rib: linear-gradient(90deg, #c79a3c, #ffd166, #c79a3c);
+  padding: 32px 16px 24px;
+  border-color: rgba(255, 209, 102, 0.6);
+  box-shadow: 0 24px 60px -30px rgba(255, 209, 102, 0.55);
+}
+
+.xprize.p2 { --rib: linear-gradient(90deg, #1f7a50, #3ddc97, #1f7a50); }
+.xprize.p3 { --rib: linear-gradient(90deg, #6e0f22, #ff5c7a, #6e0f22); }
+
+.xp-place {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.xprize.p1 .xp-place { color: var(--gold); }
+
+.xp-prize {
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 28px;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.xprize.p1 .xp-prize { font-size: 40px; }
+
+.xp-note {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--soft);
+  margin-bottom: 4px;
+}
+
+.xp-who {
+  font-size: 13px;
+  color: var(--muted-2);
+}
+
+.xprize.won .xp-who {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.xh-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  max-width: 860px;
+  margin: 0 auto;
+  border-top: var(--rule-soft);
+  border-bottom: var(--rule-soft);
+}
+
+.xh-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 10px;
+}
+
+.xh-stats > div + div {
+  border-left: 1px solid var(--edge);
+}
+
+.xs-v {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xs-l {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ── Sections ──────────────────────────────────────────────────────────── */
+
+.xsec {
+  position: relative;
+  margin-bottom: 48px;
+}
+
+.xempty {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 20px;
+  border: 1px dashed var(--edge-2);
+  background: rgba(13, 16, 24, 0.75);
+  color: var(--soft);
+}
+
+.xempty p {
+  max-width: 620px;
+  margin: 0;
+  line-height: 1.55;
+}
+
+.xmine {
+  display: flex;
+  gap: 28px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  border: 1px solid var(--edge);
+  background: rgba(13, 16, 24, 0.8);
+}
+
+.xm-count {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.xm-v {
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 48px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.xm-l {
+  color: var(--soft);
+  font-weight: 600;
+}
+
+.xm-meta {
+  flex: 1 1 280px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  align-items: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.xm-meta b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.xm-bar {
+  flex: 1 1 100%;
+  height: 8px;
+  background: #1a1f2b;
+  border: 1px solid var(--edge);
+  overflow: hidden;
+}
+
+/* A candy-cane fill. */
+.xm-bar i {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(-45deg, #ff5c7a 0 8px, #fff3f5 8px 16px);
+  background-size: 22.6px 22.6px;
+  animation: xmas-cane 1.4s linear infinite;
+}
+
+@keyframes xmas-cane {
+  to { background-position: 22.6px 0; }
+}
+
+.xranges {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 14px;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.xhow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  list-style: none;
+  counter-reset: xhow;
+  padding: 0;
+  margin: 0;
+}
+
+.xhow li {
+  counter-increment: xhow;
+  position: relative;
+  padding: 44px 18px 18px;
+  border: 1px solid var(--edge);
+  background: rgba(13, 16, 24, 0.8);
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.xhow li::before {
+  content: counter(xhow);
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 20px;
+  color: var(--gold);
+}
+
+.xhow b {
+  display: block;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+/* ── Tickets ───────────────────────────────────────────────────────────── */
+
+.xtickets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+}
+
+.xtickets.compact {
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 10px;
+}
+
+.xt {
+  --t-a: #c22a45;
+  --t-b: #6e0f22;
+  --t-ink: #fff4f6;
+  --t-trim: #ffd166;
+  --notch: 9px;
+  --stub: 96px;
+
+  position: relative;
+  color: var(--t-ink);
+  /* The shadow lives out here: the notch mask on the card would clip it. */
+  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.45));
+  animation: xmas-deal 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  transition: transform 0.2s ease;
+}
+
+.xt-in {
+  position: relative;
+  display: flex;
+  min-height: 104px;
+  height: 100%;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 0 0, rgba(255, 255, 255, 0.16), transparent 45%),
+    linear-gradient(135deg, var(--t-a), var(--t-b));
+  /* Two punched notches on the perforation, top and bottom. */
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at var(--stub) 0, transparent 98%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle var(--notch) at var(--stub) 100%, transparent 98%, #000) bottom / 100% 51% no-repeat;
+  mask:
+    radial-gradient(circle var(--notch) at var(--stub) 0, transparent 98%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle var(--notch) at var(--stub) 100%, transparent 98%, #000) bottom / 100% 51% no-repeat;
+}
+
+.xt:hover {
+  transform: translateY(-3px) rotate(-0.6deg);
+}
+
+.xt-pine { --t-a: #23875a; --t-b: #0b3824; --t-ink: #effff6; }
+.xt-night { --t-a: #2c4682; --t-b: #0d1630; --t-ink: #eef4ff; --t-trim: #cfe2ff; }
+.xt-gold {
+  --t-a: #ffe39a;
+  --t-b: #c79a3c;
+  --t-ink: #2a1d05;
+  --t-trim: #6e4a0a;
+  filter: drop-shadow(0 0 22px rgba(255, 209, 102, 0.45)) drop-shadow(0 12px 18px rgba(0, 0, 0, 0.45));
+}
+
+@keyframes xmas-deal {
+  from { opacity: 0; transform: translateY(14px) rotate(-2deg) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+.xt-stub {
+  flex: none;
+  width: var(--stub);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 6px;
+  border-right: 2px dashed color-mix(in srgb, var(--t-ink) 45%, transparent);
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.xt-no {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.xt-num {
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--t-trim);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+
+.xt-gold .xt-num { text-shadow: none; }
+
+.xt-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 12px 14px 12px 18px;
+  min-width: 0;
+  /* A fine border inside the body, like a printed ticket. */
+  outline: 1px solid color-mix(in srgb, var(--t-ink) 22%, transparent);
+  outline-offset: -7px;
+}
+
+.xt-kicker {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.xt-title {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 16px;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xt-when {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.xt-flake {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: square;
+  opacity: 0.22;
+}
+
+/* A sheen that passes over the ticket on hover, and on its own for a winner. */
+.xt-shine {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.35) 50%, transparent 65%);
+  transform: translateX(-110%);
+  pointer-events: none;
+}
+
+.xt:hover .xt-shine {
+  transition: transform 0.8s ease;
+  transform: translateX(110%);
+}
+
+.xt-gold .xt-shine {
+  animation: xmas-sheen 3.2s ease-in-out infinite;
+}
+
+@keyframes xmas-sheen {
+  0%, 55% { transform: translateX(-110%); }
+  100% { transform: translateX(110%); }
+}
+
+.xt-compact {
+  --stub: 100%;
+  --notch: 7px;
+}
+
+.xt-compact .xt-in {
+  min-height: 64px;
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at 0 50%, transparent 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, transparent 98%, #000) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle var(--notch) at 0 50%, transparent 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% 50%, transparent 98%, #000) right / 51% 100% no-repeat;
+}
+
+.xt-compact .xt-stub {
+  border-right: 0;
+  background: none;
+  outline: 1px dashed color-mix(in srgb, var(--t-ink) 30%, transparent);
+  outline-offset: -6px;
+}
+
+.xt-compact .xt-num {
+  font-size: 20px;
+}
+
+/* ── Winners ───────────────────────────────────────────────────────────── */
+
+.xwinners {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.xwin {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.xwin .xt-in {
+  min-height: 118px;
+}
+
+.xwin .xt {
+  animation: xmas-reveal 0.9s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+
+@keyframes xmas-reveal {
+  0% { opacity: 0; transform: perspective(600px) rotateY(80deg) scale(0.9); }
+  60% { opacity: 1; transform: perspective(600px) rotateY(-8deg) scale(1.03); }
+  100% { transform: none; }
+}
+
+.xwin-who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.xwin-who b {
+  font-family: var(--display);
+  font-size: 18px;
+}
+
+.xwin-who span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.xwin-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 118px;
+  border: 1px dashed var(--edge-2);
+  background: rgba(13, 16, 24, 0.7);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.xwin-empty span {
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 22px;
+  color: var(--soft);
+}
+
+@media (max-width: 760px) {
+  .xh { padding-top: 54px; }
+  .xprizes { grid-template-columns: 1fr; }
+  .xprize.p1 { order: -1; }
+  .xh-stats { grid-template-columns: repeat(2, 1fr); }
+  .xh-stats > div:nth-child(3) { border-left: 0; }
+  .xh-stats > div:nth-child(n + 3) { border-top: 1px solid var(--edge); }
+  .xhow, .xwinners { grid-template-columns: 1fr; }
+  .xtickets { grid-template-columns: 1fr; }
+  .xtickets.compact { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-aurora i,
+  .xh-title em,
+  .xpill::before,
+  .xlights i,
+  .xm-bar i,
+  .xt,
+  .xwin .xt,
+  .xt-gold .xt-shine {
+    animation: none;
+  }
+  .xt:hover { transform: none; }
+}
+
+/* ── Admin draw panel ──────────────────────────────────────────────────── */
+
+.xdraw {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.xdraw-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+}
+
+.xdraw-slot.filled {
+  border-color: rgba(255, 209, 102, 0.6);
+}
+
+.xdraw-slot h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 15px;
+}
+
+.xdraw-slot h3 span {
+  color: var(--gold);
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .xdraw { grid-template-columns: 1fr; }
+}
+
+/* The way in from /raffles. */
+.xbanner {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  border: 1px solid rgba(255, 209, 102, 0.55);
+  background:
+    repeating-linear-gradient(-45deg, rgba(194, 42, 69, 0.18) 0 14px, transparent 14px 28px),
+    linear-gradient(100deg, rgba(31, 122, 80, 0.35), var(--panel) 70%);
+  color: var(--soft);
+  text-decoration: none;
+  transition: border-color 0.18s, transform 0.18s;
+}
+
+.xbanner:hover {
+  border-color: var(--gold);
+  transform: translateY(-2px);
+}
+
+.xbanner b {
+  font-family: var(--display);
+  font-size: 20px;
+  color: var(--gold);
+}
+
+.xbanner-k {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--green);
+}

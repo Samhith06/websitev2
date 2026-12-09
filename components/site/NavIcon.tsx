@@ -61,6 +61,12 @@ const PATHS: Record<NavIconName, ReactNode> = {
   bracket: <path d="M3 5h5v6h5M3 19h5v-8M21 11h-8" />,
   // Two paths leaving one point: the choice at the heart of Split or Steal.
   split: <path d="M12 21v-8M12 13 5 6M12 13l7-7M5 11V6h5M19 11V6h-5" />,
+  gift: (
+    <>
+      <path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13" />
+      <path d="M12 8C10 4 6.5 4 7 6.5 7.4 8 12 8 12 8zM12 8c2-4 5.5-4 5-1.5C16.6 8 12 8 12 8z" />
+    </>
+  ),
 };
 
 export function NavIcon({ name }: { name: NavIconName }) {

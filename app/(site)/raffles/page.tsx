@@ -3,6 +3,8 @@ import { currentUser } from '@/lib/player';
 import { drawnRaffles, entriesFor, openRaffles } from '@/lib/store/raffles';
 import { dateShort, maskUsername } from '@/lib/format';
 import { RaffleCard } from '@/components/site/RaffleCard';
+import Link from 'next/link';
+import { xmasRaffleInNav } from '@/lib/store/christmas-raffle';
 
 export const metadata: Metadata = {
   title: 'Raffles',
@@ -14,10 +16,11 @@ export const dynamic = 'force-dynamic';
 
 export default async function RafflesPage() {
   const user = await currentUser();
-  const [open, past, mine] = await Promise.all([
+  const [open, past, mine, xmas] = await Promise.all([
     openRaffles(),
     drawnRaffles(8),
     user ? entriesFor(user.id) : Promise.resolve(new Map<number, number>()),
+    xmasRaffleInNav(),
   ]);
 
   return (
@@ -31,6 +34,14 @@ export default async function RafflesPage() {
           </div>
         </div>
       </div>
+
+      {xmas ? (
+        <Link href="/christmas" className="xbanner">
+          <span className="xbanner-k">Christmas special</span>
+          <b>The Christmas Raffle</b>
+          <span>Every $500 wagered on the leaderboard is a ticket. See your ticket numbers →</span>
+        </Link>
+      ) : null}
 
       {open.length === 0 ? (
         <div className="emptyq">

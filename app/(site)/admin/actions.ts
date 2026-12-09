@@ -160,6 +160,18 @@ import {
   markPairPaid,
   revealPairs,
 } from '@/lib/store/split-steal';
+import {
+  XmasRaffleError,
+  cancelXmasRaffle,
+  closeXmasTickets,
+  createXmasRaffle,
+  ordinal,
+  pullWinner,
+  reopenXmasTickets,
+  syncXmasTickets,
+  undoWinner,
+  type Place,
+} from '@/lib/store/christmas-raffle';
 
 export type Outcome = { ok: true; message: string } | { ok: false; error: string };
 
@@ -2839,4 +2851,131 @@ export async function settleChatWeeks(): Promise<Outcome> {
     ok: true,
     message: `Paid ${settled.length} week${settled.length === 1 ? '' : 's'}: ${coins(total)} MC to ${settled.reduce((n, w) => n + w.winners, 0)} winners.`,
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Christmas raffle                                                           */
+/* -------------------------------------------------------------------------- */
+
+function revalidateXmas(): void {
+  revalidatePath('/admin/christmas');
+  revalidatePath('/christmas');
+  // The nav carries the raffle while it runs.
+  revalidatePath('/', 'layout');
+}
+
+/**
+ * Staff check, one store call, audit, revalidate. Opening and cancelling are
+ * owner-only, since they set or call off the prizes; syncing, closing the
+ * tickets and drawing are open to mods, who may be the ones on stream.
+ */
+async function xmasAction(
+  required: AdminRole | 'any',
+  action: string,
+  target: string,
+  detail: Record<string, unknown>,
+  run: (who: Staff) => Promise<string>,
+): Promise<Outcome> {
+  const who = await staff(required);
+  if (!who) return DENIED;
+  try {
+    const message = await run(who);
+    await record_({ actor: who.name, actorDiscordId: who.discordId, action, target, detail });
+    revalidateXmas();
+    return { ok: true, message };
+  } catch (error) {
+    if (error instanceof XmasRaffleError) return { ok: false, error: error.message };
+    throw error;
+  }
+}
+
+export async function openXmasRaffle(formData: FormData): Promise<Outcome> {
+  const title = String(formData.get('title') ?? '').trim() || 'The Christmas Raffle';
+  const wagerText = String(formData.get('ticketWager') ?? '').replace(/[$,\s]/g, '');
+  const ticketWager = /^\d+(\.\d{1,2})?$/.test(wagerText) ? Number(wagerText) : NaN;
+  const prizes = [1, 2, 3].map((p) => String(formData.get(`prize${p}`) ?? '').trim()) as [string, string, string];
+  const prizeNotes = [1, 2, 3].map((p) => String(formData.get(`note${p}`) ?? '').trim()) as [string, string, string];
+  const drawText = String(formData.get('drawAt') ?? '').trim();
+  const drawAt = drawText ? new Date(`${drawText}T00:00:00Z`) : null;
+
+  if (title.length > 80) return { ok: false, error: 'Keep the name under 80 characters.' };
+  if (!(ticketWager >= 1) || ticketWager > 1_000_000) return { ok: false, error: 'Enter the wager per ticket in dollars, e.g. 500.' };
+  if (prizes.some((p) => !p)) return { ok: false, error: 'Fill in a prize for 1st, 2nd and 3rd place.' };
+  if (prizes.some((p) => p.length > 40)) return { ok: false, error: 'Keep each prize under 40 characters: the detail goes in the line under it.' };
+  if (prizeNotes.some((p) => p.length > 120)) return { ok: false, error: 'Keep each prize detail under 120 characters.' };
+  if (drawAt && Number.isNaN(drawAt.getTime())) return { ok: false, error: 'That draw date is not a date.' };
+
+  const period = await currentPeriod('monthly');
+  if (!period) return { ok: false, error: 'Open a leaderboard period first: tickets are earned on its board.' };
+
+  return xmasAction('owner', 'xmas.opened', title, { ticketWager, prizes, prizeNotes, periodId: period.id }, async (who) => {
+    const raffle = await createXmasRaffle({
+      title,
+      periodId: period.id,
+      ticketWager,
+      prizes,
+      prizeNotes,
+      drawAt: drawAt?.toISOString() ?? null,
+      by: who.name,
+    });
+    const first = await syncXmasTickets(raffle.id);
+    const issued = first.ok ? ` First sync issued ${first.issued} tickets to ${first.holders} wagerers.` : ` First sync failed: ${first.error}`;
+    return `"${title}" is open: one ticket per ${money(ticketWager)} wagered.${issued}`;
+  });
+}
+
+export async function syncXmasRaffle(raffleId: number): Promise<Outcome> {
+  const detail: Record<string, unknown> = {};
+  return xmasAction('any', 'xmas.synced', String(raffleId), detail, async () => {
+    const r = await syncXmasTickets(raffleId);
+    if (!r.ok) throw new XmasRaffleError(r.error);
+    Object.assign(detail, r);
+    return r.issued > 0
+      ? `Issued ${r.issued} new ticket${r.issued === 1 ? '' : 's'}. ${r.total} in all, held by ${r.holders}.`
+      : `No new tickets. ${r.total} in all, held by ${r.holders}.`;
+  });
+}
+
+export async function closeXmasRaffleTickets(raffleId: number): Promise<Outcome> {
+  const detail: Record<string, unknown> = {};
+  return xmasAction('any', 'xmas.closed', String(raffleId), detail, async () => {
+    const r = await closeXmasTickets(raffleId);
+    detail.total = r.total;
+    const warn = r.synced.ok ? '' : ` (The last sync failed, so this is the range as of the previous one: ${r.synced.error})`;
+    return `Tickets closed. Draw from #1 to #${r.total}.${warn}`;
+  });
+}
+
+export async function reopenXmasRaffleTickets(raffleId: number): Promise<Outcome> {
+  return xmasAction('owner', 'xmas.reopened', String(raffleId), {}, async () => {
+    await reopenXmasTickets(raffleId);
+    return 'Tickets reopened. They will keep issuing on every sync.';
+  });
+}
+
+export async function pullXmasWinner(raffleId: number, place: number, ticketText: string): Promise<Outcome> {
+  const ticketNumber = Number(String(ticketText).replace(/[#,\s]/g, ''));
+  if (place !== 1 && place !== 2 && place !== 3) return { ok: false, error: 'Pick 1st, 2nd or 3rd place.' };
+  if (!Number.isInteger(ticketNumber) || ticketNumber < 1) return { ok: false, error: 'Enter a ticket number, e.g. 214.' };
+  const detail: Record<string, unknown> = { place, ticketNumber };
+  return xmasAction('any', 'xmas.winner', String(raffleId), detail, async (who) => {
+    const won = await pullWinner({ raffleId, place: place as Place, ticketNumber, by: who.name });
+    detail.razedUsername = won.razedUsername;
+    return `${ordinal(place)} place: ticket #${ticketNumber}, held by ${won.razedUsername}${won.member ? ` (${won.member.username})` : ''}.`;
+  });
+}
+
+export async function undoXmasWinner(raffleId: number, place: number): Promise<Outcome> {
+  if (place !== 1 && place !== 2 && place !== 3) return { ok: false, error: 'Pick 1st, 2nd or 3rd place.' };
+  return xmasAction('any', 'xmas.winner.undone', String(raffleId), { place }, async () => {
+    await undoWinner(raffleId, place as Place);
+    return `${ordinal(place)} place cleared. Enter another number to draw it again.`;
+  });
+}
+
+export async function cancelXmasRaffleAction(raffleId: number): Promise<Outcome> {
+  return xmasAction('owner', 'xmas.cancelled', String(raffleId), {}, async () => {
+    await cancelXmasRaffle(raffleId);
+    return 'Raffle cancelled.';
+  });
 }
