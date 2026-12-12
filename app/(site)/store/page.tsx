@@ -103,7 +103,12 @@ export default async function StorePage({
             <p>
               The store unlocks once you have <b>${STORE_WAGER_MIN} wagered</b> on Razed under code{' '}
               <code>MATTYSPINS</code> during the <Link href="/leaderboard">current leaderboard
-              period</Link>. Wager from tips doesn&rsquo;t count.
+              period</Link>.
+            </p>
+            <p className="store-tips">
+              <strong>Wager from tips doesn&rsquo;t count.</strong> Bets made with money you were
+              tipped don&rsquo;t go towards the ${STORE_WAGER_MIN}. If you only got there with tips,
+              your order can be rejected and refunded.
             </p>
             {lock ? (
               <p className="small" style={{ color: lock.unlocked ? 'var(--green)' : undefined }}>

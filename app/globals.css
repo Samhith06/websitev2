@@ -8986,6 +8986,22 @@ a.acc:hover .chev {
 
 .store-rules p b { color: var(--gold); }
 
+/* The half of the rule the site cannot check, so it has to be impossible to miss. */
+.store-rules .store-tips {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border-left: 4px solid var(--warn);
+  background: rgba(255, 179, 71, 0.14);
+}
+
+.store-tips strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--warn);
+  font-size: 18px;
+  font-weight: 800;
+}
+
 /* Split or Steal ----------------------------------------------------------- */
 .ss { max-width: 820px; }
 .ss .sec-head h1 .gold { color: var(--gold); }
