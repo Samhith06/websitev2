@@ -1,6 +1,7 @@
 import { reviewQueue } from '@/lib/store/razed-links';
 import { pendingPayouts } from '@/lib/store/milestones';
 import { queue as redemptionQueue } from '@/lib/store/shop';
+import { STORE_WAGER_MIN } from '@/lib/store/store-lock';
 import { coinFlow } from '@/lib/store/coins';
 import { userCount } from '@/lib/store/accounts';
 import { coins, money } from '@/lib/format';
@@ -86,6 +87,11 @@ export default async function ApprovalsPage() {
 
       {/* ------------------------------------------------------------------ */}
       <h2 style={{ marginTop: 26, fontSize: 16 }}>Store redemptions</h2>
+      <p className="small muted" style={{ marginBottom: 12 }}>
+        Members need ${STORE_WAGER_MIN} wagered on the current board to buy. Razed&rsquo;s feed
+        doesn&rsquo;t say how much of that came from tips, which doesn&rsquo;t count, so check it
+        before fulfilling, and reject to refund if it falls short.
+      </p>
       {orders.length === 0 ? (
         <div className="emptyq">Nothing waiting.</div>
       ) : (

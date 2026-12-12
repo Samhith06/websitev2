@@ -20,6 +20,8 @@ import * as presence from '../lib/store/presence';
 import * as clips from '../lib/store/clips';
 import * as periods from '../lib/store/periods';
 import * as shop from '../lib/store/shop';
+import { STORE_WAGER_MIN } from '../lib/store/store-lock';
+import { approveLink, submitLink } from '../lib/store/razed-links';
 import * as settings from '../lib/store/settings';
 import * as blackjack from '../lib/store/blackjack';
 import { handTotal as bjTotal } from '../lib/blackjack';
@@ -482,6 +484,48 @@ const colour = catalogue.find((i) => i.name.includes('chat colour'))!;
 await coins.record({ userId: alice.id, delta: 5000, kind: 'adjustment', reason: 'shop test float' });
 const startBalance = (await coins.balanceOf(alice.id)).balance;
 
+// Every item sits behind the wager lock. Razed is stubbed, so the figure on the
+// board is whatever `onBoard` says it is.
+process.env.RAZED_REFERRAL_KEY = 'smoke';
+const realFetch = globalThis.fetch;
+let onBoard: Record<string, number> = {};
+let razedUp = true;
+globalThis.fetch = (async () => {
+  if (!razedUp) return new Response('nope', { status: 500 });
+  const data = Object.entries(onBoard).map(([username, wagered]) => ({ username, wagered: String(wagered) }));
+  return new Response(JSON.stringify({ data, total: data.length, last_page: 1 }), { status: 200 });
+}) as typeof fetch;
+
+const lockedOut = async (name: string, says: string) => {
+  for (const item of [entry, hoodie]) {
+    const result = await shop.redeem(alice.id, Number(item.id));
+    check(`${name} (${item.category})`, !result.ok && result.error.includes(says), result.ok ? 'sold' : result.error);
+  }
+};
+
+await lockedOut('nothing sells with no leaderboard period', 'leaderboard period is running');
+await periods.createPeriod({
+  type: 'monthly', startsAt: '2026-09-01T00:00:00Z', endsAt: '2026-09-30T23:59:59Z',
+});
+await lockedOut('nothing sells without a Razed link', 'Link your Razed account');
+onBoard = { alice_razed: STORE_WAGER_MIN, bob_razed: STORE_WAGER_MIN };
+await submitLink({ userId: alice.id, username: 'alice_razed', matchedWagered: 500 });
+await lockedOut('nor on a link no mod has approved', 'waiting on a mod');
+await approveLink(alice.id, 'test');
+onBoard = {};
+await lockedOut('nor with nothing on the current board', '$500.00 to go');
+onBoard = { alice_razed: STORE_WAGER_MIN - 0.01 };
+await lockedOut('nor a cent under the minimum', '$0.01 to go');
+razedUp = false;
+await lockedOut('nor while Razed cannot be asked', 'could not check');
+razedUp = true;
+check('a refusal takes no coins', (await coins.balanceOf(alice.id)).balance === startBalance);
+
+// From here on both have wagered exactly enough, so what refuses is the shop.
+onBoard = { alice_razed: STORE_WAGER_MIN, bob_razed: STORE_WAGER_MIN };
+await submitLink({ userId: bob.id, username: 'bob_razed', matchedWagered: 500 });
+await approveLink(bob.id, 'test');
+
 const bought = await shop.redeem(alice.id, Number(entry.id));
 check('an affordable item is redeemed', bought.ok === true, bought.ok ? '' : bought.error);
 check('the coins are taken', (await coins.balanceOf(alice.id)).balance === startBalance - 50);
@@ -514,7 +558,7 @@ check('but not to somebody else',
 
 // Nobody can spend what they do not have.
 const noCoins = await shop.redeem(bob.id, Number(hoodie.id));
-check('no coins means no purchase', noCoins.ok === false, noCoins.ok ? '' : noCoins.error);
+check('no coins means no purchase', !noCoins.ok && noCoins.error.startsWith('Not enough coins'), noCoins.ok ? '' : noCoins.error);
 check('and nothing was taken', (await coins.balanceOf(bob.id)).balance === 0);
 check('and no stock was consumed',
   (await shop.listItems(bob.id)).find((i) => i.name.includes('hoodie'))!.stock === 13);
@@ -542,6 +586,7 @@ const twice = await shop.resolveRedemption({
 check('a handled redemption cannot be handled again', twice.ok === false);
 
 check('the member sees their redemptions', (await shop.redemptionsFor(alice.id)).length === 3);
+globalThis.fetch = realFetch;
 
 /* -------------------------------------------------------------------------- */
 section('operational switches');

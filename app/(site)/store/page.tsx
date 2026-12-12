@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { currentUser } from '@/lib/player';
 import { listItems } from '@/lib/store/shop';
 import { balanceOf } from '@/lib/store/coins';
-import { TIP_WAGER_MIN, tipLockFor } from '@/lib/store/tip-lock';
+import { STORE_WAGER_MIN, storeLockFor } from '@/lib/store/store-lock';
 import { coins } from '@/lib/format';
 import { RedeemButton } from '@/components/site/RedeemButton';
 import type { ShopCategory } from '@/lib/types';
@@ -41,9 +41,10 @@ export default async function StorePage({
   const { tab } = await searchParams;
   const user = await currentUser();
 
-  const [items, balance] = await Promise.all([
+  const [items, balance, lock] = await Promise.all([
     listItems(user?.id ?? null),
     user ? balanceOf(user.id) : Promise.resolve({ balance: 0, lifetimeEarned: 0 }),
+    user ? storeLockFor(user.id) : Promise.resolve(null),
   ]);
 
   // Only shelves with something on them are offered. An empty tab is a dead
@@ -51,10 +52,6 @@ export default async function StorePage({
   const stocked = TABS.filter((t) => items.some((i) => t.categories.includes(i.category)));
   const active = stocked.find((t) => t.key === tab) ?? stocked[0] ?? null;
   const shown = active ? items.filter((i) => active.categories.includes(i.category)) : [];
-
-  // Only asked when the tips shelf is open: it reads Razed, and no other shelf
-  // needs it.
-  const tipLock = user && active?.key === 'tips' ? await tipLockFor(user.id) : null;
 
   return (
     <>
@@ -101,32 +98,29 @@ export default async function StorePage({
             ))}
           </div>
 
-          {active?.key === 'tips' ? (
-            <div className="card tip-rules" role="note">
-              <span className="tag gold">Wager lock</span>
-              <p>
-                Tips unlock once you have <b>${TIP_WAGER_MIN} wagered</b> on Razed under code{' '}
-                <code>MATTYSPINS</code> during the <Link href="/leaderboard">current leaderboard
-                period</Link>.
+          <div className="card store-rules" role="note">
+            <span className="tag gold">Wager lock</span>
+            <p>
+              The store unlocks once you have <b>${STORE_WAGER_MIN} wagered</b> on Razed under code{' '}
+              <code>MATTYSPINS</code> during the <Link href="/leaderboard">current leaderboard
+              period</Link>. Wager from tips doesn&rsquo;t count.
+            </p>
+            {lock ? (
+              <p className="small" style={{ color: lock.unlocked ? 'var(--green)' : undefined }}>
+                {lock.unlocked
+                  ? `Unlocked — $${lock.wagered.toFixed(2)} wagered this period.`
+                  : lock.message}
               </p>
-              {tipLock ? (
-                <p className="small" style={{ color: tipLock.unlocked ? 'var(--green)' : undefined }}>
-                  {tipLock.unlocked
-                    ? `Unlocked — $${tipLock.wagered.toFixed(2)} wagered this period.`
-                    : tipLock.message}
-                </p>
-              ) : null}
-              <p className="small muted">Wager figures update about every 10 minutes.</p>
-            </div>
-          ) : null}
+            ) : null}
+            <p className="small muted">Wager figures update about every 10 minutes.</p>
+          </div>
 
           <div className="sgrid">
             {shown.map((item) => {
               const outOfStock = item.stock === 0;
               const onCooldown = (item.cooldownDaysRemaining ?? 0) > 0;
               const short = user ? Math.max(0, item.cost - balance.balance) : 0;
-              const wagerLocked =
-                item.category === 'tips' && tipLock !== null && !tipLock.unlocked;
+              const wagerLocked = lock !== null && !lock.unlocked;
               const cant = Boolean(user) && (short > 0 || outOfStock || onCooldown || wagerLocked);
 
               return (
@@ -179,7 +173,7 @@ export default async function StorePage({
                       </button>
                     ) : wagerLocked ? (
                       <button className="btn sm wide" disabled>
-                        Wager ${TIP_WAGER_MIN} to unlock
+                        {lock.reason === 'short' ? `Wager $${STORE_WAGER_MIN} to unlock` : 'Locked'}
                       </button>
                     ) : short > 0 ? (
                       <button className="btn sm wide" disabled>
@@ -205,9 +199,9 @@ export default async function StorePage({
       <p className="small muted" style={{ marginTop: 22, maxWidth: '72ch' }}>
         Merch is fulfilled by hand by Matty and the mod team — you&rsquo;ll be asked for a shipping
         address after it is approved, and you can track the order from your profile. Razed tips are
-        sent to your linked casino account, and unlock once you have ${TIP_WAGER_MIN} wagered under
-        MATTYSPINS during the current leaderboard period. Shipping details are kept only until an
-        order is fulfilled.
+        sent to your linked casino account. An order can be rejected and refunded if the $
+        {STORE_WAGER_MIN} was only reached with wager from tips. Shipping details are kept only
+        until an order is fulfilled.
       </p>
     </>
   );

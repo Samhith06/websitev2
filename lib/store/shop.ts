@@ -1,7 +1,7 @@
 import 'server-only';
 import { one, rows, tx, write } from '@/lib/db';
 import { InsufficientCoins, apply } from './coins';
-import { tipLockFor } from './tip-lock';
+import { storeLockFor } from './store-lock';
 import type { Redemption, ShopItem, ShopCategory } from '@/lib/types';
 
 /**
@@ -98,21 +98,16 @@ export type RedeemResult =
 /**
  * Buying one thing.
  *
- * Everything that could refuse the purchase is checked inside the transaction,
- * against rows locked for the duration, so nothing can change underneath it
- * between the check and the debit.
+ * Apart from the wager lock, everything that could refuse the purchase is
+ * checked inside the transaction, against rows locked for the duration, so
+ * nothing can change underneath it between the check and the debit.
  */
 export async function redeem(userId: number, itemId: number): Promise<RedeemResult> {
-  // The tips wager lock asks Razed over the network, so it runs before the
+  // The wager lock asks Razed over the network, so it runs before the
   // transaction rather than while it holds the item's row lock. Wagering only
   // goes up within a period, so a pass here cannot go stale before the debit.
-  const kind = await one<{ category: string }>(`SELECT category FROM shop_items WHERE id = $1`, [
-    itemId,
-  ]);
-  if (kind?.category === 'tips') {
-    const lock = await tipLockFor(userId);
-    if (!lock.unlocked) return { ok: false, error: lock.message };
-  }
+  const lock = await storeLockFor(userId);
+  if (!lock.unlocked) return { ok: false, error: lock.message };
 
   try {
     return await tx<RedeemResult>(async (client) => {
