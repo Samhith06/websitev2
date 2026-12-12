@@ -5,7 +5,7 @@ import { linkFor } from './razed-links';
 
 /**
  * "Has this member wagered at least $X under the code this leaderboard
- * period?" — the check behind the tips shelf and Split or Steal.
+ * period?" — the check behind the store and Split or Steal.
  *
  * It reads the same period, and the same Razed feed, that the public board
  * shows, so the figure a viewer sees on /leaderboard is the figure checked.
@@ -58,5 +58,6 @@ export async function periodWagerGate(userId: number, min: number): Promise<Wage
 /** What is left to wager, rounded up to the cent. */
 export function shortBy(gate: WagerGate): number {
   if (gate.ok || gate.wagered == null) return 0;
-  return Math.ceil((gate.min - gate.wagered) * 100) / 100;
+  // toFixed first: 500 - 327.4 is 172.60000000000002, which would round up a cent.
+  return Math.ceil(Number(((gate.min - gate.wagered) * 100).toFixed(6))) / 100;
 }

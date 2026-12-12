@@ -13,9 +13,8 @@ export type RedeemOutcome =
  *
  * The action does almost nothing itself: it establishes who is asking and hands
  * off to `lib/store/shop.ts`, where the debit, the stock decrement and the
- * redemption row are one transaction. Everything that could refuse — stock,
- * cooldown, balance — is checked there, against locked rows, rather than here
- * where it would race.
+ * redemption row are one transaction. Everything that could refuse — the wager
+ * lock, stock, cooldown, balance — is checked there rather than here.
  */
 export async function redeemItem(itemId: number): Promise<RedeemOutcome> {
   const gate = await requireUser();
