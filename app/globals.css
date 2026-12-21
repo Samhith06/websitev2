@@ -8544,6 +8544,54 @@ body:has(.ovl) {
   text-align: right;
 }
 
+/* — the wager race: the viewer's own place — */
+
+.lb-you {
+  margin: 0 0 16px;
+}
+
+.lb-you.on {
+  border-color: var(--edge-hot);
+  background: linear-gradient(100deg, rgba(31, 139, 255, 0.08), var(--panel) 60%);
+}
+
+.lb-you-rank {
+  display: flex;
+  flex-direction: column;
+  font-size: clamp(30px, 3vw, 40px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--blue-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-you-rank small {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--soft);
+}
+
+.lb-you .chat-you-figs b.g {
+  color: var(--gold);
+}
+
+.lb-me {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.lb-table tr.me td {
+  background: rgba(31, 139, 255, 0.1);
+}
+
+.lbp-spot.me {
+  outline: 2px solid var(--blue);
+  outline-offset: 4px;
+}
+
 /* — the chat race: your week, the rules, the prize split — */
 
 .chat-you {

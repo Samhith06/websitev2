@@ -1,5 +1,6 @@
 import 'server-only';
 import { one, rows, tx, write } from '@/lib/db';
+import { maskUsername } from '@/lib/format';
 import type { Period, PeriodStatus, PrizeTier, LeaderboardRow } from '@/lib/types';
 
 /**
@@ -87,7 +88,11 @@ function toPeriod(row: PeriodRow, tiers: PrizeTier[]): StoredPeriod {
     lockedAt: row.locked_at ? row.locked_at.toISOString() : null,
     tiers,
     pot: potOf(tiers),
-    frozenStandings: row.frozen_standings ?? null,
+    // Boards frozen under the old four-character mask are re-masked on the way
+    // out, so every board on the site follows the same rule.
+    frozenStandings:
+      row.frozen_standings?.map((r) => ({ ...r, maskedUsername: maskUsername(r.maskedUsername) })) ??
+      null,
     frozenAt: row.frozen_at ? row.frozen_at.toISOString() : null,
   };
 }

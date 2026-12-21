@@ -499,10 +499,10 @@ const climbText = take().join('\n');
 check('a climb is announced once', climbed.climbs === 1);
 check(
   'saying who passed whom, and the new place',
-  climbText.includes('just passed **benj\\*\\*\\*\\***') && climbText.includes('**2nd**'),
+  climbText.includes('just passed **b\\*\\*\\*\\*\\*\\*\\***') && climbText.includes('**2nd**'),
   climbText,
 );
-check('names are masked with the stars escaped', climbText.includes('chri\\*\\*\\*'), climbText);
+check('names are masked with the stars escaped', climbText.includes('c\\*\\*\\*'), climbText);
 check('real names are not sent', !climbText.includes('christopher') && !climbText.includes('benjamin'));
 await announceLeaderboard(beforeDaily);
 check('and not repeated', posts.length === 0);

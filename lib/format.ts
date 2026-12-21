@@ -57,20 +57,29 @@ export function compact(n: number): string {
 }
 
 /**
- * Razed usernames are stored whole and masked at render time: the first four
- * characters are shown and everything after is replaced.
+ * Razed usernames are stored whole and masked at render time: only the first
+ * character is shown and everything after is replaced.
  *
- * Four is the number the design settled on because it keeps regulars
- * recognisable to each other on the leaderboard — "Kaid****" is obviously
- * KaidenRolls to anyone in chat — without publishing a full casino handle
- * next to a wager figure. The tail is padded to at least three stars so a
- * five-character name cannot be read off its own mask.
+ * One letter puts as little of a casino handle as possible next to a wager
+ * figure; members find themselves through the "your position" card on the
+ * leaderboard, which shows them their own name. The tail is padded to at least
+ * three stars so a short name cannot be read off its own mask.
+ *
+ * Applying it to a name that was already masked under the old four-character
+ * rule ("Kaid*******") gives the same result as masking the real name, which is
+ * how boards frozen before the change are brought into line.
  *
  * Masking is applied server-side, never in the browser.
  */
 export function maskUsername(name: string): string {
-  if (name.length <= 4) return name;
-  return `${name.slice(0, 4)}${'*'.repeat(Math.max(3, name.length - 4))}`;
+  return `${name.slice(0, 1)}${'*'.repeat(Math.max(3, name.length - 1))}`;
+}
+
+/** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st. */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 }
 
 const UTC: Intl.DateTimeFormatOptions = { timeZone: 'UTC' };

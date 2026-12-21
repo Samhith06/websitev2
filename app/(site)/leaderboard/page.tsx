@@ -8,6 +8,9 @@ import { razed } from '@/lib/mock';
 import { Countdown } from '@/components/ui/Countdown';
 import { RacePodium } from '@/components/site/RacePodium';
 import { LeaderboardTabs } from '@/components/site/LeaderboardTabs';
+import { YourRacePosition } from '@/components/site/YourRacePosition';
+import { currentUser } from '@/lib/player';
+import { racePosition } from '@/lib/store/race-position';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -39,6 +42,15 @@ export default async function LeaderboardPage() {
   const health = feed ? healthFrom(feed) : null;
   const rows = feed?.ok ? toBoardRows(feed.rows, (rank) => prizeForRank(period!.tiers, rank)) : [];
   const archive = await archivedPeriods(12);
+
+  /**
+   * The viewer's own place. Worked out from their approved Razed link on the
+   * server; only the rank reaches the table and podium, never the name, so
+   * every other row stays masked exactly as before.
+   */
+  const user = await currentUser();
+  const position = await racePosition({ userId: user?.id ?? null, period, feed });
+  const myRank = position?.state === 'ranked' ? position.rank : null;
 
   const pot = period ? potOf(period.tiers) : 0;
   const windowLabel = period ? periodLabel(period.startsAt, period.endsAt) : '';
@@ -168,7 +180,7 @@ export default async function LeaderboardPage() {
               : 'No leaderboard period is open. Once one is created in the staff area the board fills in from Razed automatically.'}
           </div>
         ) : (
-          <RacePodium rows={rows} />
+          <RacePodium rows={rows} myRank={myRank} />
         )}
       </section>
 
@@ -214,6 +226,8 @@ export default async function LeaderboardPage() {
         </div>
       </section>
 
+      {position ? <YourRacePosition position={position} /> : null}
+
       {rest.length > 0 ? (
         <div className="tw lb-table">
           <table>
@@ -227,11 +241,14 @@ export default async function LeaderboardPage() {
             </thead>
             <tbody>
               {rest.map((row) => (
-                <tr key={row.rank}>
+                <tr key={row.rank} className={row.rank === myRank ? 'me' : undefined}>
                   <td className="n" style={{ color: 'var(--muted)' }}>
                     {row.rank}
                   </td>
-                  <td className="n">{row.maskedUsername}</td>
+                  <td className="n">
+                    {row.maskedUsername}
+                    {row.rank === myRank ? <span className="tag blue lb-me">You</span> : null}
+                  </td>
                   <td className="n">{money(row.wagered)}</td>
                   <td className="g">
                     {row.prize ? (
@@ -259,9 +276,9 @@ export default async function LeaderboardPage() {
           <span className="tag blue">Payouts</span>
           <div className="small muted" style={{ flex: 1 }}>
             Winners are tipped directly to their Razed account within 48 hours of the board locking.
-            This site never holds or transfers funds. Usernames are masked — the first four
-            characters are shown and the rest hidden, so regulars stay recognisable without being
-            fully exposed.
+            This site never holds or transfers funds. Usernames are masked — only the first
+            character is shown and the rest hidden. Link your Razed account on your profile to
+            see exactly where you stand.
           </div>
         </div>
       </div>
