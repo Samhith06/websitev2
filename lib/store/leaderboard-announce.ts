@@ -1,6 +1,6 @@
 import 'server-only';
 import { one, write } from '@/lib/db';
-import { periodLabel, money } from '@/lib/format';
+import { ordinal, periodLabel, money } from '@/lib/format';
 import { fetchRazedLeaderboard, toBoardRows } from '@/lib/razed';
 import type { LeaderboardRow } from '@/lib/types';
 import { currentPeriod, prizeForRank, type StoredPeriod } from './periods';
@@ -38,11 +38,7 @@ function joinNames(names: string[]) {
     : `${bold.slice(0, -1).join(', ')} and ${bold[bold.length - 1]}`;
 }
 
-export function ordinal(n: number): string {
-  const tens = n % 100;
-  if (tens >= 11 && tens <= 13) return `${n}th`;
-  return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
-}
+export { ordinal };
 
 const dollars = (amount: number) => money(Math.round(amount));
 
