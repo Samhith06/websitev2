@@ -35,7 +35,9 @@ export type ClubWin = {
  *
  * The picture is the catalog's current one first, so art staff add or replace
  * there reaches old wins too, then the copy the hunt kept, then any catalog
- * slot with the same name.
+ * slot with the same name. Names typed by hand in a hunt rarely have the
+ * punctuation, so "dragons den" finds Dragon's Den: `slots.key` starts with the
+ * name in letters and digits only.
  */
 export async function clubWins(min: number, max: number | null, limit = 30): Promise<ClubWin[]> {
   const found = await rows<{
@@ -51,9 +53,11 @@ export async function clubWins(min: number, max: number | null, limit = 30): Pro
             COALESCE(b.opened_at, b.created_at) AS won_at,
             COALESCE(s.image_url, b.image_url, (
               SELECT n.image_url FROM slots n
-               WHERE n.image_url IS NOT NULL AND lower(n.name) = lower(b.slot_name)
+               WHERE n.image_url IS NOT NULL AND k.name <> '' AND n.key LIKE k.name || '|%'
                ORDER BY n.id LIMIT 1)) AS image_url
        FROM hunt_bonuses b
+      CROSS JOIN LATERAL (
+            SELECT regexp_replace(lower(b.slot_name), '[^a-z0-9]', '', 'g') AS name) k
        LEFT JOIN slots s ON s.id = b.slot_id
       WHERE COALESCE(trim(b.requested_by), '') <> ''
         AND b.payout >= b.bet * $1
