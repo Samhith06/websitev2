@@ -169,7 +169,8 @@ export async function fetchOwnHuntSlots(): Promise<HuntSlotsResult> {
     for (const hunt of found) {
       for (const bonus of Array.isArray(hunt?.bonuses) ? hunt.bonuses : []) {
         const name = typeof bonus?.slotName === 'string' ? bonus.slotName.trim() : '';
-        const provider = typeof bonus?.provider === 'string' ? bonus.provider.trim() : '';
+        // "Hacksaw (Neutron)" is Hacksaw: the bracket names who carries the game.
+        const provider = typeof bonus?.provider === 'string' ? bonus.provider.replace(/\s*\(.*\)\s*$/, '').trim() : '';
         const imageUrl = httpsOrNull(bonus?.slotImage);
         // Their stand-in for a slot they have no art for.
         if (!name || !imageUrl || imageUrl.includes('/noimage.')) continue;

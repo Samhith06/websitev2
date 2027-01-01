@@ -40,8 +40,8 @@ export function ChatBoardSwitch({ stopped }: { stopped: boolean }) {
           <div className="mbox">
             <h2>Stop the chat leaderboard?</h2>
             <p>
-              Chat messages stop scoring straight away and the public page says it is stopped. Points already earned
-              this week are kept and still pay out when the week ends. You can restart it at any time.
+              Chat messages stop scoring straight away, and viewers no longer see the chat leaderboard. Points already
+              earned this week are kept and still pay out when the week ends. You can restart it at any time.
             </p>
             <div style={{ display: 'flex', gap: 10 }}>
               <button className="btn ghost wide" type="button" onClick={() => setConfirming(false)}>

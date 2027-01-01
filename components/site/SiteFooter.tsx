@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { razed } from '@/lib/mock';
+import { chatBoardIsStopped } from '@/lib/store/settings';
 import { Logo } from './SiteHeader';
 
 /**
@@ -11,7 +12,8 @@ import { Logo } from './SiteHeader';
  * are reachable here and from the home strip rather than from the top row,
  * which the design fixes at six entries.
  */
-export function SiteFooter() {
+export async function SiteFooter() {
+  const chatStopped = await chatBoardIsStopped();
   return (
     <footer className="site">
       <div className="wrap">
@@ -40,7 +42,7 @@ export function SiteFooter() {
             <h4>Site</h4>
             <div className="flinks">
               <Link href="/leaderboard">Razed leaderboard</Link>
-              <Link href="/leaderboard/chat">Chat leaderboard</Link>
+              {chatStopped ? null : <Link href="/leaderboard/chat">Chat leaderboard</Link>}
               <Link href="/hall-of-fame">Hall of Fame</Link>
               <Link href="/milestones">Milestones</Link>
               <Link href="/games">Games</Link>
