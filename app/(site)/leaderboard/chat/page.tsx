@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { ArrowRight, Check, Coins, Crown, MessageSquare, Users, X } from 'lucide-react';
 import { CHAT_MIN_POINTS, CHAT_POOL, CHAT_PRIZES, CHAT_RULES } from '@/lib/chat-score';
 import { coins } from '@/lib/format';
@@ -38,16 +39,18 @@ export default async function ChatLeaderboardPage() {
   // is impossible: the week row is claimed inside the payout.
   await settleFinishedChatWeeks().catch((error) => console.error('[chat-board] payout failed', error));
 
+  // Hidden from everyone while stopped; staff read it in /admin/chat.
+  if (await chatBoardIsStopped()) redirect('/leaderboard');
+
   const week = await currentChatWeek();
-  const [board, totals, history, stream, user, stopped] = await Promise.all([
+  const [board, totals, history, stream, user] = await Promise.all([
     chatBoard(week.weekStart, 50),
     chatWeekTotals(week.weekStart),
     pastChatWeeks(6),
     currentStream(),
     currentUser().catch(() => null),
-    chatBoardIsStopped(),
   ]);
-  const counting = stream.live && !stopped;
+  const counting = stream.live;
   const link = user ? await kickLinkFor(user.id) : null;
   const staff = isChatStaff(user?.discordId);
   const standing = user && link && !staff ? await chatStandingFor(user.id, week.weekStart) : null;
@@ -66,18 +69,9 @@ export default async function ChatLeaderboardPage() {
           <h1>Weekly chat race · week of {weekLabel(week.weekStart)}</h1>
           <div className="lb-pot">{coins(CHAT_POOL)} MC</div>
           <p className="lb-blurb">
-            {stopped ? (
-              <>
-                The chat leaderboard is stopped for now, so messages aren&apos;t scoring. Points already earned this
-                week are safe and still pay out when the week ends.
-              </>
-            ) : (
-              <>
-                Chat in Matty&apos;s Kick stream with your linked account and every real message is a point. The top
-                ten at the end of the week split {coins(CHAT_POOL)} Matty Coins, paid straight into their balance.
-                Spam doesn&apos;t count.
-              </>
-            )}
+            Chat in Matty&apos;s Kick stream with your linked account and every real message is a point. The top ten
+            at the end of the week split {coins(CHAT_POOL)} Matty Coins, paid straight into their balance. Spam
+            doesn&apos;t count.
           </p>
 
           <div className="lb-clockhead">
@@ -90,16 +84,14 @@ export default async function ChatLeaderboardPage() {
           </div>
 
           <a className="btn pri" href={kickUrl} target="_blank" rel="noreferrer noopener">
-            {stream.live && !stopped ? 'Chat on Kick now' : 'Follow on Kick'}
+            {stream.live ? 'Chat on Kick now' : 'Follow on Kick'}
             <ArrowRight size={18} aria-hidden />
           </a>
         </div>
 
         {board.length === 0 ? (
           <div className="emptyq lb-empty">
-            {stopped
-              ? 'The chat leaderboard is stopped for now.'
-              : 'Nobody has scored yet this week. Points start with the first chat message while Matty is live.'}
+            Nobody has scored yet this week. Points start with the first chat message while Matty is live.
           </div>
         ) : (
           <ChatPodium rows={board} />
@@ -132,14 +124,10 @@ export default async function ChatLeaderboardPage() {
           <span className={counting ? 'ring' : 'ring off'}>
             <i aria-hidden />
           </span>
-          <div className={counting ? 'v b' : 'v w'}>{stopped ? 'Stopped' : counting ? 'Counting' : 'Off air'}</div>
+          <div className={counting ? 'v b' : 'v w'}>{counting ? 'Counting' : 'Off air'}</div>
           <div className="l">Status</div>
           <div className="m">
-            {stopped
-              ? 'Messages aren’t scoring'
-              : counting
-                ? 'Matty is live — chat away'
-                : 'Points count during live streams'}
+            {counting ? 'Matty is live — chat away' : 'Points count during live streams'}
           </div>
         </div>
       </section>

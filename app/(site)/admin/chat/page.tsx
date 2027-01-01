@@ -43,7 +43,13 @@ export default async function AdminChatBoardPage() {
             Week of {weekLabel(week.weekStart)}, ends {dateTime(week.endsAt)}. {coins(CHAT_POOL)} MC to the top ten
             (minimum {CHAT_MIN_POINTS} points), paid automatically after Monday 00:00 UK time. One point per message
             during a live stream, at most one every {CHAT_RULES.cooldownSeconds}s and {CHAT_RULES.hourlyCap} an hour.
-            The public page is <Link href="/leaderboard/chat">/leaderboard/chat</Link>.
+            {stopped ? (
+              'The public page is hidden while the board is stopped.'
+            ) : (
+              <>
+                The public page is <Link href="/leaderboard/chat">/leaderboard/chat</Link>.
+              </>
+            )}
           </div>
         </div>
       </div>

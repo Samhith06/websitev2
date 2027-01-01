@@ -2951,13 +2951,13 @@ export async function stopChatBoard(stopped: boolean): Promise<Outcome> {
     actorDiscordId: who.discordId,
     action: stopped ? 'chatboard.stopped' : 'chatboard.restarted',
   });
-  revalidatePath('/admin/chat');
-  revalidatePath('/leaderboard/chat');
+  // The tab and the footer link come and go with it, on every page.
+  revalidatePath('/', 'layout');
   return {
     ok: true,
     message: stopped
-      ? 'Stopped. Messages no longer score.'
-      : 'Running again. Messages score whenever the stream is live.',
+      ? 'Stopped. Messages no longer score and the public page is hidden.'
+      : 'Running again, and the public page is back. Messages score whenever the stream is live.',
   };
 }
 
