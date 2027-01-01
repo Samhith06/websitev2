@@ -1,6 +1,6 @@
 import 'server-only';
 import { one, rows, write } from '@/lib/db';
-import { fetchSlotFeed, type FeedSlot } from '@/lib/bonushunt';
+import { fetchOwnHuntSlots, fetchSlotFeed, type FeedSlot, type HuntSlot } from '@/lib/bonushunt';
 
 /**
  * The slot catalog: what the hunt picks from, what !sr matches against, and
@@ -15,7 +15,7 @@ export type Slot = {
   playUrl: string | null;
   casinos: string[];
   bonusBuy: boolean | null;
-  source: 'bonushunt' | 'manual';
+  source: 'bonushunt' | 'manual' | 'hunt';
   addedAt: string;
 };
 
@@ -27,7 +27,7 @@ type Row = {
   play_url: string | null;
   casinos: string[];
   bonus_buy: boolean | null;
-  source: 'bonushunt' | 'manual';
+  source: 'bonushunt' | 'manual' | 'hunt';
   added_at: Date;
 };
 
@@ -229,7 +229,95 @@ export async function syncCatalog(): Promise<SyncResult> {
   return { ok: true, seen, pages: feed.pages, truncated: feed.truncated, total };
 }
 
+export type HuntImport =
+  | { ok: true; hunts: number; filled: number; added: number; missing: number }
+  | { ok: false; detail: string };
+
+/**
+ * Fill in missing pictures from Matty's own BonusHunt hunts, and add any slot
+ * from them the catalog has never seen. A picture already there is never
+ * replaced, so one set by hand on /admin/slots stays.
+ */
+export async function importHuntSlots(): Promise<HuntImport> {
+  const result = await fetchOwnHuntSlots();
+  if (!result.ok) return result;
+
+  const catalog = await rows<{ id: string; key: string; name: string; provider: string; image_url: string | null }>(
+    'SELECT id::text, key, name, provider, image_url FROM slots',
+  );
+  const byKey = new Map(catalog.map((slot) => [slot.key, slot]));
+  const byName = new Map<string, typeof catalog>();
+  for (const slot of catalog) {
+    const name = normalise(slot.name);
+    byName.set(name, [...(byName.get(name) ?? []), slot]);
+  }
+
+  const art = new Map<string, string>();
+  const fresh = new Map<string, HuntSlot>();
+  for (const slot of result.slots) {
+    if (!normalise(slot.name)) continue;
+    const key = keyFor(slot.name, slot.provider);
+    const known =
+      byKey.get(key) ??
+      byName.get(normalise(slot.name))?.find((other) => sameProvider(other.provider, slot.provider));
+    // Newest hunt first, so the first picture seen for a slot is the one kept.
+    if (!known) {
+      if (!fresh.has(key)) fresh.set(key, slot);
+    } else if (!known.image_url && !art.has(known.id)) {
+      art.set(known.id, slot.imageUrl);
+    }
+  }
+
+  const filled = await write<{ id: string }>(
+    `UPDATE slots SET image_url = x.image_url
+       FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, image_url text)
+      WHERE slots.id = x.id AND slots.image_url IS NULL
+      RETURNING slots.id::text`,
+    [JSON.stringify([...art].map(([id, image_url]) => ({ id, image_url })))],
+  );
+  const added = await write<{ id: string }>(
+    `INSERT INTO slots (key, name, provider, image_url, source)
+     SELECT key, name, provider, image_url, 'hunt'
+       FROM jsonb_to_recordset($1::jsonb) AS x(key text, name text, provider text, image_url text)
+     ON CONFLICT (key) DO NOTHING
+     RETURNING id::text`,
+    [
+      JSON.stringify(
+        [...fresh].map(([key, s]) => ({ key, name: s.name, provider: s.provider, image_url: s.imageUrl })),
+      ),
+    ],
+  );
+  const left = await one<{ n: number }>('SELECT COUNT(*)::int AS n FROM slots WHERE image_url IS NULL');
+  return { ok: true, hunts: result.hunts, filled: filled.length, added: added.length, missing: left?.n ?? 0 };
+}
+
+/** "Hacksaw" and "Hacksaw Gaming" are one provider; a blank one could be any. */
+function sameProvider(a: string, b: string): boolean {
+  const [x, y] = [normalise(a), normalise(b)];
+  return x.startsWith(y) || y.startsWith(x);
+}
+
 export class SlotError extends Error {}
+
+function requireHttps(url: string): void {
+  try {
+    if (new URL(url).protocol !== 'https:') throw new Error();
+  } catch {
+    throw new SlotError('The image has to be an https:// link.');
+  }
+}
+
+/** Give a slot a picture, or replace one that no longer loads. A sync never overwrites it. */
+export async function setSlotImage(id: number, imageUrl: string): Promise<string> {
+  const url = imageUrl.trim();
+  requireHttps(url);
+  const [row] = await write<{ name: string }>(
+    'UPDATE slots SET image_url = $2 WHERE id = $1 RETURNING name',
+    [id, url],
+  );
+  if (!row) throw new SlotError('That slot is no longer in the catalog.');
+  return row.name;
+}
 
 export async function addManualSlot(input: {
   name: string;
@@ -240,13 +328,7 @@ export async function addManualSlot(input: {
   const name = input.name.trim();
   const provider = input.provider.trim();
   if (!normalise(name)) throw new SlotError('Give the slot a name.');
-  if (input.imageUrl) {
-    try {
-      if (new URL(input.imageUrl).protocol !== 'https:') throw new Error();
-    } catch {
-      throw new SlotError('The image has to be an https:// link.');
-    }
-  }
+  if (input.imageUrl) requireHttps(input.imageUrl);
   const [row] = await write<Row>(
     `INSERT INTO slots (key, name, provider, image_url, bonus_buy, source)
      VALUES ($1, $2, $3, $4, $5, 'manual')

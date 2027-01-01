@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
+import { markWinnerPaid } from '@/app/(site)/admin/actions';
 import { money } from '@/lib/format';
 
 /**
@@ -58,5 +59,43 @@ export function CopyOne({ username, amount }: { username: string; amount: number
     >
       {copied ? '✓' : 'Copy'}
     </button>
+  );
+}
+
+/** Ticks one leaderboard winner off once their tip is sent, or undoes it. */
+export function WinnerPaidButton({
+  periodId,
+  rank,
+  name,
+  paid,
+}: {
+  periodId: number;
+  rank: number;
+  name: string;
+  paid: boolean;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <>
+      <button
+        className={`btn sm ${paid ? 'ghost' : 'gold'}`}
+        disabled={pending}
+        aria-label={paid ? `Undo paid for ${name}` : `Mark ${name} paid`}
+        onClick={() =>
+          start(async () => {
+            const result = await markWinnerPaid(periodId, rank, !paid);
+            setError(result.ok ? null : result.error);
+          })
+        }
+      >
+        {pending ? 'Saving…' : paid ? 'Undo' : 'Mark paid'}
+      </button>
+      {error ? (
+        <span className="small" style={{ color: 'var(--red)' }}>
+          {error}
+        </span>
+      ) : null}
+    </>
   );
 }

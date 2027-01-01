@@ -1,8 +1,15 @@
-import { pendingPayouts } from '@/lib/store/milestones';
-import { archivedPeriods, frozenPeriod } from '@/lib/store/periods';
+import Link from 'next/link';
+import { pendingPayouts, recentPaidClaims } from '@/lib/store/milestones';
+import {
+  archivedPeriods,
+  boardsAwaitingPayout,
+  winnerPayouts,
+  type StoredPeriod,
+  type WinnerPayout,
+} from '@/lib/store/periods';
 import { dateTime, money, periodLabel } from '@/lib/format';
 import { ClaimRow } from '@/components/admin/QueueRows';
-import { CopyOne, CopyPayoutList } from '@/components/admin/PayoutList';
+import { CopyOne, CopyPayoutList, WinnerPaidButton } from '@/components/admin/PayoutList';
 import { MarkBoardPaidButton } from '@/components/admin/AdminButtons';
 import { devBypass, roleFor } from '@/lib/admin';
 import { auth } from '@/auth';
@@ -23,22 +30,27 @@ export const dynamic = 'force-dynamic';
 export default async function PayoutsPage() {
   // The layout's sign-in screen hides this page but would not stop its data being sent.
   if (!(await staffRole())) return null;
-  const [claims, frozen, archive, session] = await Promise.all([
+  const [claims, paidClaims, waiting, archive, session] = await Promise.all([
     pendingPayouts(),
-    frozenPeriod(),
+    recentPaidClaims(),
+    boardsAwaitingPayout(),
     archivedPeriods(3),
     devBypass() ? null : auth(),
   ]);
   const isOwner = devBypass() || roleFor(session?.user?.discordId ?? null) === 'owner';
 
-  // A month recorded for its results alone has nothing to pay, so it is skipped.
-  const board = frozen ?? archive.find((period) => period.pot > 0) ?? null;
-  const standings = board?.frozenStandings ?? [];
-  const boardDue = standings.filter((row) => row.prize > 0);
-  // Boards frozen before the real name was stored have only the masked one, so
-  // those rows still need the Razed wagerers screen. Said once, plainly, rather
-  // than leaving a row of stars looking like a bug.
-  const someMasked = boardDue.some((row) => !row.username);
+  // Every board still being paid, then the last one that was, so a month does
+  // not vanish the moment it is settled. A month recorded for its results alone
+  // has nothing to pay, so it is skipped.
+  const lastPaid = archive.find((period) => period.pot > 0);
+  const boards = lastPaid ? [...waiting, lastPaid] : waiting;
+  const payouts = await winnerPayouts(boards.map((board) => board.id));
+
+  const waitingWinners = waiting.flatMap((board) =>
+    winnersOf(board).map((row) => ({ ...row, paid: payouts.get(board.id)!.has(row.rank) })),
+  );
+  const boardDue = waitingWinners.filter((row) => !row.paid);
+  const boardPaid = waitingWinners.length - boardDue.length;
 
   const claimsTotal = claims.reduce((sum, c) => sum + c.reward, 0);
   const boardTotal = boardDue.reduce((sum, r) => sum + r.prize, 0);
@@ -76,89 +88,23 @@ export default async function PayoutsPage() {
         <div className="kpi">
           <div className="kl">Leaderboard</div>
           <div className="kv">{money(boardTotal)}</div>
-          <div className="kd">{boardDue.length} winners</div>
+          <div className="kd">
+            {waitingWinners.length
+              ? `${boardPaid} of ${waitingWinners.length} winners paid`
+              : 'nothing waiting'}
+          </div>
         </div>
       </div>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* The frozen board. Standings here are immutable.                     */}
-      {/* ------------------------------------------------------------------ */}
-      {board && standings.length > 0 ? (
-        <div className="card" style={{ borderColor: 'var(--edge-hot)', marginBottom: 20 }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 14,
-              flexWrap: 'wrap',
-            }}
-          >
-            <div>
-              <h2 style={{ fontSize: 15, marginBottom: 3 }}>
-                {periodLabel(board.startsAt, board.endsAt)} leaderboard
-              </h2>
-              <div className="small muted">
-                {board.frozenAt ? `Frozen ${dateTime(board.frozenAt)} · ` : ''}standings are
-                immutable · {boardDue.length} winners
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-              <CopyPayoutList
-                label="Copy winners as list"
-                rows={boardDue.map((r) => ({ username: r.username ?? r.maskedUsername, amount: r.prize }))}
-              />
-              {/* The last step of a month: off this screen, onto Past winners. */}
-              {board.status === 'frozen' && isOwner ? (
-                <MarkBoardPaidButton
-                  periodId={board.id}
-                  label={periodLabel(board.startsAt, board.endsAt)}
-                />
-              ) : null}
-            </div>
-          </div>
-
-          <div className="divider" />
-
-          {boardDue.map((row) => (
-            <div className="qrow" style={{ marginBottom: 7 }} key={row.rank}>
-              <div>
-                <div className="qm">
-                  <span
-                    className={`rank ${row.rank <= 3 ? `r${row.rank}` : ''}`}
-                    style={{ display: 'inline-grid', verticalAlign: 'middle', marginRight: 8 }}
-                  >
-                    {row.rank}
-                  </span>
-                  {row.username ?? row.maskedUsername}{' '}
-                  <span style={{ color: 'var(--gold)' }}>{money(row.prize)}</span>
-                </div>
-                <div className="qd">
-                  Wagered <b>{money(row.wagered)}</b> · send {money(row.prize)} as a tip on Razed
-                </div>
-              </div>
-              <div className="qacts">
-                <CopyOne username={row.username ?? row.maskedUsername} amount={row.prize} />
-              </div>
-            </div>
-          ))}
-
-          <p className="small muted" style={{ marginTop: 12, marginBottom: 0 }}>
-            {someMasked ? (
-              <>
-                Some names here are masked: this board was frozen before full usernames were
-                recorded, and a frozen board is never re-queried. Look those up on the{' '}
-                <a href="/admin/razed">Razed wagerers</a> screen. Boards frozen from now on carry
-                the real name.
-              </>
-            ) : (
-              <>
-                Full Razed usernames, because a tip cannot be sent to a masked one. They stay masked
-                everywhere a member can see.
-              </>
-            )}
-          </p>
-        </div>
+      {boards.length > 0 ? (
+        boards.map((board) => (
+          <BoardPayouts
+            key={board.id}
+            board={board}
+            payouts={payouts.get(board.id)!}
+            isOwner={isOwner}
+          />
+        ))
       ) : (
         <div className="emptyq" style={{ marginBottom: 20 }}>
           No frozen leaderboard yet. Freeze a month from the{' '}
@@ -180,10 +126,174 @@ export default async function PayoutsPage() {
         claims.map((row) => <ClaimRow key={row.claimId} row={row} />)
       )}
 
-      <p className="small muted" style={{ marginTop: 18 }}>
-        A reminder job pings Matty on Discord every six hours while anything here has been waiting
-        over 48 hours.
-      </p>
+      {paidClaims.length > 0 ? (
+        <>
+          <h2 style={{ marginTop: 26, fontSize: 16 }}>Recently paid claims</h2>
+          <div className="tw">
+            <table>
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Razed</th>
+                  <th>Tier</th>
+                  <th>Reward</th>
+                  <th>Status</th>
+                  <th>Marked</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paidClaims.map((claim) => (
+                  <tr key={claim.claimId}>
+                    <td>
+                      <Link href={`/admin/users/${claim.userId}`}>{claim.username}</Link>
+                    </td>
+                    <td>{claim.razedUsername ?? '—'}</td>
+                    <td className="n">{money(claim.threshold)}</td>
+                    <td className="n g">{money(claim.reward)}</td>
+                    <td>
+                      <span className="tag green">Paid</span>
+                    </td>
+                    <td className="small muted">
+                      {claim.paidAt ? dateTime(claim.paidAt) : '—'}
+                      {claim.paidBy ? ` by ${claim.paidBy}` : ''}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : null}
     </>
+  );
+}
+
+/** The places on a board that won something. */
+function winnersOf(board: StoredPeriod) {
+  return (board.frozenStandings ?? []).filter((row) => row.prize > 0);
+}
+
+/** One board's winners, each showing whether their tip has been sent. */
+function BoardPayouts({
+  board,
+  payouts,
+  isOwner,
+}: {
+  board: StoredPeriod;
+  payouts: Map<number, WinnerPayout>;
+  isOwner: boolean;
+}) {
+  const label = periodLabel(board.startsAt, board.endsAt);
+  const winners = winnersOf(board);
+  // Closing a board says every winner on it was tipped, ticked off or not.
+  const closed = board.status !== 'frozen';
+  const unpaid = closed ? [] : winners.filter((row) => !payouts.has(row.rank));
+  const allPaid = unpaid.length === 0;
+  // Boards frozen before the real name was stored have only the masked one, so
+  // those rows still need the Razed wagerers screen. Said once, plainly, rather
+  // than leaving a row of stars looking like a bug.
+  const someMasked = winners.some((row) => !row.username);
+
+  return (
+    <div
+      className="card"
+      style={{ borderColor: closed ? undefined : 'var(--edge-hot)', marginBottom: 20 }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 14,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div>
+          <h2 style={{ fontSize: 15, marginBottom: 3 }}>
+            {label} leaderboard{' '}
+            <span className={`tag ${allPaid ? 'green' : 'warn'}`}>
+              {closed
+                ? 'Payment complete'
+                : allPaid
+                  ? 'All winners paid'
+                  : `${winners.length - unpaid.length} of ${winners.length} paid`}
+            </span>
+          </h2>
+          <div className="small muted">
+            {board.frozenAt ? `Frozen ${dateTime(board.frozenAt)} · ` : ''}standings are immutable ·{' '}
+            {winners.length} winners
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <CopyPayoutList
+            label="Copy unpaid as list"
+            rows={unpaid.map((r) => ({ username: r.username ?? r.maskedUsername, amount: r.prize }))}
+          />
+          {/* The last step of a month: closes its claims and adds it to Past winners. */}
+          {!closed && isOwner ? (
+            <MarkBoardPaidButton periodId={board.id} label={label} unpaid={unpaid.length} />
+          ) : null}
+        </div>
+      </div>
+
+      <div className="divider" />
+
+      {winners.map((row) => {
+        const name = row.username ?? row.maskedUsername;
+        const payout = payouts.get(row.rank);
+        const paid = closed || Boolean(payout);
+        return (
+          <div className="qrow" style={{ marginBottom: 7 }} key={row.rank}>
+            <div>
+              <div className="qm">
+                <span
+                  className={`rank ${row.rank <= 3 ? `r${row.rank}` : ''}`}
+                  style={{ display: 'inline-grid', verticalAlign: 'middle', marginRight: 8 }}
+                >
+                  {row.rank}
+                </span>
+                {name} <span style={{ color: 'var(--gold)' }}>{money(row.prize)}</span>{' '}
+                <span className={`tag ${paid ? 'green' : 'warn'}`}>{paid ? 'Paid' : 'Not paid'}</span>
+              </div>
+              <div className="qd">
+                Wagered <b>{money(row.wagered)}</b> ·{' '}
+                {payout
+                  ? `marked paid ${dateTime(payout.paidAt)} by ${payout.paidBy}`
+                  : paid
+                    ? 'paid when the board was closed'
+                    : `send ${money(row.prize)} as a tip on Razed, then mark it here`}
+              </div>
+            </div>
+            <div className="qacts">
+              {paid ? null : <CopyOne username={name} amount={row.prize} />}
+              {closed ? null : (
+                <WinnerPaidButton
+                  periodId={board.id}
+                  rank={row.rank}
+                  name={name}
+                  paid={Boolean(payout)}
+                />
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      <p className="small muted" style={{ marginTop: 12, marginBottom: 0 }}>
+        {someMasked ? (
+          <>
+            Some names here are masked: this board was frozen before full usernames were recorded,
+            and a frozen board is never re-queried. Look those up on the{' '}
+            <a href="/admin/razed">Razed wagerers</a> screen. Boards frozen from now on carry the
+            real name.
+          </>
+        ) : (
+          <>
+            Full Razed usernames, because a tip cannot be sent to a masked one. They stay masked
+            everywhere a member can see.
+          </>
+        )}
+      </p>
+    </div>
   );
 }

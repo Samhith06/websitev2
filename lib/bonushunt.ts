@@ -3,16 +3,18 @@ import 'server-only';
 /**
  * BonusHunt.gg, as a source of slot data.
  *
- * Only one endpoint is used: the public slot-updates feed behind their "New
- * Slots" page. It needs no key and lists every game each tracked casino added
+ * The public slot-updates feed is the one behind their "New Slots" page. It needs no key and lists every game each tracked casino added
  * in the last week — name, provider, art, a play link and which casinos carry
  * it. That is a rolling window, not a whole catalog, so the sync accumulates
  * into `slots` rather than mirroring it: a slot that ages out of the feed is
  * still a slot.
  *
- * Their keyed API (`Authorization: Bearer …`, key issued from the signed-in
- * /api page) is not used. Nothing here needs it, and its docs are only
- * readable signed in, so any shape assumed for it would be a guess.
+ * As of January 2027 they answer that feed with a 403 that refuses automated
+ * bulk collection without a licence. Do not work around it: ask them.
+ *
+ * The keyed API (`BT_API_KEY`, issued at bonushunt.gg/api) reads the account
+ * holder's own hunts, and each bonus carries its slot's art. That is where the
+ * catalog's missing pictures come from — see `fetchOwnHuntSlots`.
  */
 
 const FEED = 'https://bonushunt.gg/api/public/slots/updates';
@@ -117,4 +119,65 @@ export async function fetchSlotFeed(): Promise<FeedResult> {
   }
 
   return { ok: true, slots, pages: MAX_PAGES, truncated: true };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Matty's own hunts                                                          */
+/* -------------------------------------------------------------------------- */
+
+const HUNTS = 'https://bonushunt.gg/api/public/hunts';
+const HUNTS_PER_PAGE = 100;
+/** Five thousand hunts, and half of the hundred requests a minute the key allows. */
+const MAX_HUNT_PAGES = 50;
+
+export type HuntSlot = { name: string; provider: string; imageUrl: string };
+
+export type HuntSlotsResult =
+  | { ok: true; slots: HuntSlot[]; hunts: number }
+  | { ok: false; detail: string };
+
+const HUNT_ERRORS: Record<number, string> = {
+  401: 'BonusHunt did not accept the key. Check BT_API_KEY, or make a new one at bonushunt.gg/api.',
+  429: 'BonusHunt says too many requests. Wait a minute and try again.',
+};
+
+/** Every slot with a picture in the key holder's own hunts, newest hunt first. */
+export async function fetchOwnHuntSlots(): Promise<HuntSlotsResult> {
+  const key = process.env.BT_API_KEY?.trim();
+  if (!key) return { ok: false, detail: 'BT_API_KEY is not set. Make a key at bonushunt.gg/api and add it.' };
+
+  const slots: HuntSlot[] = [];
+  let hunts = 0;
+  for (let page = 0; page < MAX_HUNT_PAGES; page++) {
+    let body: { hunts?: unknown; pagination?: { hasMore?: unknown } };
+    try {
+      const response = await fetch(`${HUNTS}?limit=${HUNTS_PER_PAGE}&offset=${hunts}`, {
+        headers: { accept: 'application/json', authorization: `Bearer ${key}` },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) {
+        return { ok: false, detail: HUNT_ERRORS[response.status] ?? `BonusHunt answered ${response.status}.` };
+      }
+      body = await response.json();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      return { ok: false, detail: `BonusHunt could not be reached: ${reason}` };
+    }
+
+    const found = Array.isArray(body.hunts) ? body.hunts : [];
+    for (const hunt of found) {
+      for (const bonus of Array.isArray(hunt?.bonuses) ? hunt.bonuses : []) {
+        const name = typeof bonus?.slotName === 'string' ? bonus.slotName.trim() : '';
+        const provider = typeof bonus?.provider === 'string' ? bonus.provider.trim() : '';
+        const imageUrl = httpsOrNull(bonus?.slotImage);
+        // Their stand-in for a slot they have no art for.
+        if (!name || !imageUrl || imageUrl.includes('/noimage.')) continue;
+        slots.push({ name, provider: provider === 'N/A' ? '' : provider, imageUrl });
+      }
+    }
+    hunts += found.length;
+    if (body.pagination?.hasMore !== true || found.length === 0) break;
+  }
+  return { ok: true, slots, hunts };
 }

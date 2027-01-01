@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { AutoRefresh } from '@/components/site/AutoRefresh';
-import { SettleChatWeeksButton } from '@/components/admin/ChatBoardControls';
+import { ChatBoardSwitch, SettleChatWeeksButton } from '@/components/admin/ChatBoardControls';
 import { staffRole } from '@/lib/admin-gate';
 import { CHAT_MIN_POINTS, CHAT_POOL, CHAT_RULES } from '@/lib/chat-score';
 import { coins, dateTime } from '@/lib/format';
@@ -11,6 +11,7 @@ import {
   unsettledChatWeeks,
   weekLabel,
 } from '@/lib/store/chat-board';
+import { chatBoardIsStopped } from '@/lib/store/settings';
 
 export const metadata = { title: 'Chat leaderboard' };
 export const dynamic = 'force-dynamic';
@@ -24,10 +25,11 @@ export default async function AdminChatBoardPage() {
   if (!role) return null;
 
   const week = await currentChatWeek();
-  const [board, history, owed] = await Promise.all([
+  const [board, history, owed, stopped] = await Promise.all([
     chatBoard(week.weekStart, 100),
     pastChatWeeks(12),
     unsettledChatWeeks(),
+    chatBoardIsStopped(),
   ]);
 
   return (
@@ -46,6 +48,16 @@ export default async function AdminChatBoardPage() {
         </div>
       </div>
 
+      {role === 'owner' ? (
+        <div className="card" style={{ marginBottom: 18 }}>
+          <ChatBoardSwitch stopped={stopped} />
+        </div>
+      ) : stopped ? (
+        <div className="emptyq" style={{ marginBottom: 18 }}>
+          The chat leaderboard is stopped, so messages are not scoring. Only the owner can restart it.
+        </div>
+      ) : null}
+
       <div className="card" style={{ marginBottom: 18 }}>
         <SettleChatWeeksButton pending={owed.length} />
         {owed.length ? (
@@ -56,7 +68,10 @@ export default async function AdminChatBoardPage() {
       </div>
 
       {board.length === 0 ? (
-        <div className="emptyq">No points yet this week. They start with the first chat message on a live stream.</div>
+        <div className="emptyq">
+          No points yet this week.{' '}
+          {stopped ? 'The board is stopped.' : 'They start with the first chat message on a live stream.'}
+        </div>
       ) : (
         <div className="tw">
           <table>

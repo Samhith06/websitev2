@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { SlotArt } from '@/components/site/SlotArt';
 import { catalogStats, searchSlots } from '@/lib/store/slots';
 import { coins, dateShort, relativeTime } from '@/lib/format';
-import { AddSlotForm, RemoveSlotButton, SyncSlotsButton } from '@/components/admin/SlotControls';
+import { AddSlotForm, ImportHuntsButton, RemoveSlotButton, SlotImageButton, SyncSlotsButton } from '@/components/admin/SlotControls';
 import { staffRole } from '@/lib/admin-gate';
 
 export const metadata = { title: 'Slot catalog' };
@@ -45,6 +45,7 @@ export default async function AdminSlotsPage({
 
       <div className="card" style={{ marginBottom: 18 }}>
         <SyncSlotsButton />
+        <ImportHuntsButton />
         <p className="small muted" style={{ marginTop: 10 }}>
           To keep it current without pressing this, point a scheduler at{' '}
           <code>POST /api/slots/sync</code> once a day with <code>Authorization: Bearer CRON_SECRET</code>.
@@ -82,7 +83,7 @@ export default async function AdminSlotsPage({
                 <tr key={slot.id}>
                   <td>
                     <div className="slotcell">
-                      <SlotArt src={slot.imageUrl} name={slot.name} fallbackClassName="ph" />
+                      <SlotArt key={slot.imageUrl} src={slot.imageUrl} name={slot.name} fallbackClassName="ph" />
                       <span>
                         <b>{slot.name}</b>
                         <small>
@@ -98,6 +99,7 @@ export default async function AdminSlotsPage({
                   <td className="n" style={{ color: 'var(--muted)' }}>{slot.source}</td>
                   <td className="n" style={{ color: 'var(--muted)' }}>{dateShort(slot.addedAt)}</td>
                   <td style={{ textAlign: 'right' }}>
+                    <SlotImageButton slotId={slot.id} name={slot.name} hasImage={Boolean(slot.imageUrl)} />
                     <RemoveSlotButton slotId={slot.id} name={slot.name} />
                   </td>
                 </tr>

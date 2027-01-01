@@ -6,7 +6,8 @@
  * already open. It exists because the admin screen needs a Discord owner
  * session, which a script cannot have.
  *
- * The window defaults to the current calendar month, and two dates override it
+ * The window defaults to the month after the last board (the current calendar
+ * month if there has never been one), and two dates override it
  * so a promo that does not line up with a month can be opened here too. The end
  * date counts in full, matching the admin form.
  *
@@ -15,7 +16,7 @@
  *   railway run npm run open:month
  *   railway run npm run open:month -- 2026-09-05 2026-09-19
  */
-import { createPeriod, currentPeriod, potOf, upsertTier } from '../lib/store/periods';
+import { createPeriod, currentPeriod, nextWindow, potOf, upsertTier } from '../lib/store/periods';
 import { money } from '../lib/format';
 
 /** The design's ladder: top ten paid, $5,000 in total. */
@@ -32,8 +33,9 @@ const LADDER: Array<[rank: number, amount: number]> = [
   [10, 75],
 ];
 
+// The open board, else the most recent one: only an open board is in the way.
 const existing = await currentPeriod('monthly');
-if (existing) {
+if (existing?.status === 'open') {
   console.log(
     `A monthly board is already open (${existing.startsAt.slice(0, 10)} → ${existing.endsAt.slice(0, 10)}, pot ${money(existing.pot)}).`,
   );
@@ -41,25 +43,17 @@ if (existing) {
   process.exit(0);
 }
 
-const now = new Date();
-const year = now.getUTCFullYear();
-const month = now.getUTCMonth();
-
 const [fromArg, toArg] = process.argv.slice(2);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 if ((fromArg || toArg) && !(DATE.test(fromArg ?? '') && DATE.test(toArg ?? ''))) {
-  console.error('Give both dates as YYYY-MM-DD, or neither for the current month.');
+  console.error('Give both dates as YYYY-MM-DD, or neither for the next month.');
   process.exit(1);
 }
 
-// Both ends in UTC — what the site tells members the window is. Without
-// arguments that is the calendar month, which is the usual board.
-const startsAt = fromArg
-  ? new Date(`${fromArg}T00:00:00.000Z`)
-  : new Date(Date.UTC(year, month, 1, 0, 0, 0));
-const endsAt = toArg
-  ? new Date(`${toArg}T23:59:59.000Z`)
-  : new Date(Date.UTC(year, month + 1, 1, 0, 0, 0) - 1000);
+// Both ends in UTC — what the site tells members the window is.
+const next = nextWindow(existing);
+const startsAt = new Date(`${fromArg ?? next.start}T00:00:00.000Z`);
+const endsAt = new Date(`${toArg ?? next.end}T23:59:59.000Z`);
 
 if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
   console.error('Those dates could not be read.');

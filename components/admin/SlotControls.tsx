@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { addSlot, removeSlot, syncSlots, type Outcome } from '@/app/(site)/admin/actions';
+import { addSlot, importHuntPictures, removeSlot, syncSlots, updateSlotImage, type Outcome } from '@/app/(site)/admin/actions';
 
 type Note = { ok: boolean; text: string } | null;
 
@@ -32,6 +32,19 @@ export function SyncSlotsButton() {
     <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
       <button className="btn gold sm" disabled={pending} onClick={() => run(syncSlots)}>
         {pending ? 'Syncing… (about 20 pages)' : 'Sync from BonusHunt'}
+      </button>
+      <NoteText note={note} />
+    </div>
+  );
+}
+
+/** Pictures from the hunts Matty has run on BonusHunt, read with his own key. */
+export function ImportHuntsButton() {
+  const { note, pending, run } = useAction();
+  return (
+    <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 }}>
+      <button className="btn sm" disabled={pending} onClick={() => run(importHuntPictures)}>
+        {pending ? 'Importing…' : 'Import pictures from Matty’s hunts'}
       </button>
       <NoteText note={note} />
     </div>
@@ -77,6 +90,46 @@ export function AddSlotForm() {
         <NoteText note={note} />
       </div>
     </form>
+  );
+}
+
+/** Adds the picture a slot is missing, or replaces one that no longer loads. */
+export function SlotImageButton({ slotId, name, hasImage }: { slotId: number; name: string; hasImage: boolean }) {
+  const { note, pending, run } = useAction();
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState('');
+  return (
+    <>
+      {open ? (
+        <form
+          style={{ display: 'inline-flex', gap: 6, marginRight: 6 }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            run(() => updateSlotImage(slotId, url), (ok) => ok && setOpen(false));
+          }}
+        >
+          <input
+            className="inp s"
+            type="url"
+            style={{ width: 200 }}
+            aria-label={`Picture link for ${name}`}
+            placeholder="https://…"
+            required
+            autoFocus
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+          />
+          <button className="btn sm" type="submit" disabled={pending}>
+            {pending ? 'Saving…' : 'Save'}
+          </button>
+        </form>
+      ) : (
+        <button className="btn ghost sm" style={{ marginRight: 6 }} onClick={() => setOpen(true)}>
+          {hasImage ? 'Change picture' : 'Add picture'}
+        </button>
+      )}
+      <NoteText note={note} />
+    </>
   );
 }
 

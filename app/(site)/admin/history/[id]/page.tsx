@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { periodById } from '@/lib/store/periods';
+import { periodById, winnerPayouts } from '@/lib/store/periods';
 import { money, periodLabel, relativeTime } from '@/lib/format';
 import { PastStandings } from '@/components/site/PastStandings';
 import { PrizeEditor } from '@/components/admin/PeriodEditor';
@@ -39,6 +39,8 @@ export default async function AdminHistoryBoardPage({
   const session = devBypass() ? null : await auth();
   const isOwner = devBypass() || roleFor(session?.user?.discordId ?? null) === 'owner';
   const recorded = board.status === 'archived';
+  const ticked = (await winnerPayouts([board.id])).get(board.id)!;
+  const unpaid = standings.filter((row) => row.prize > 0 && !ticked.has(row.rank)).length;
 
   return (
     <>
@@ -64,7 +66,7 @@ export default async function AdminHistoryBoardPage({
           </Link>
         ) : board.status === 'frozen' && isOwner ? (
           // A frozen month stays off the public archive until it is marked paid.
-          <MarkBoardPaidButton periodId={board.id} label={label} />
+          <MarkBoardPaidButton periodId={board.id} label={label} unpaid={unpaid} />
         ) : null}
       </div>
 

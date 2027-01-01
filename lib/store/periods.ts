@@ -151,12 +151,60 @@ export async function currentPeriod(type: PeriodType): Promise<StoredPeriod | nu
   return row ? (await hydrate([row]))[0] : null;
 }
 
+/**
+ * The window to suggest for the next board, as YYYY-MM-DD in UTC: from the day
+ * after the last board ended to the end of that month, so no day falls between
+ * two boards. With no earlier board it is the current calendar month.
+ */
+export function nextWindow(
+  last: Pick<StoredPeriod, 'endsAt'> | null,
+  now = new Date(),
+): { start: string; end: string } {
+  const from = last ? new Date(last.endsAt) : now;
+  const year = from.getUTCFullYear();
+  const month = from.getUTCMonth();
+  const start = new Date(Date.UTC(year, month, last ? from.getUTCDate() + 1 : 1));
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
+  return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
+}
+
 export async function frozenPeriod(): Promise<StoredPeriod | null> {
   const row = await one<PeriodRow>(
     `SELECT ${PERIOD_COLUMNS} FROM lb_periods
       WHERE status = 'frozen' ORDER BY ends_at DESC LIMIT 1`,
   );
   return row ? (await hydrate([row]))[0] : null;
+}
+
+/** Every frozen board still being paid, oldest first, so none hides behind a newer one. */
+export async function boardsAwaitingPayout(): Promise<StoredPeriod[]> {
+  return hydrate(
+    await rows<PeriodRow>(
+      `SELECT ${PERIOD_COLUMNS} FROM lb_periods WHERE status = 'frozen' ORDER BY ends_at ASC`,
+    ),
+  );
+}
+
+export type WinnerPayout = { paidBy: string; paidAt: string };
+
+/** Which winners of these boards are ticked off as tipped: period id, then rank. */
+export async function winnerPayouts(
+  periodIds: number[],
+): Promise<Map<number, Map<number, WinnerPayout>>> {
+  const map = new Map<number, Map<number, WinnerPayout>>(periodIds.map((id) => [id, new Map()]));
+  if (periodIds.length === 0) return map;
+  const found = await rows<{ period_id: string; rank: number; paid_by: string; paid_at: Date }>(
+    `SELECT period_id::text, rank, paid_by, paid_at FROM board_payouts
+      WHERE period_id = ANY($1::bigint[])`,
+    [periodIds],
+  );
+  for (const row of found) {
+    map.get(Number(row.period_id))?.set(row.rank, {
+      paidBy: row.paid_by,
+      paidAt: row.paid_at.toISOString(),
+    });
+  }
+  return map;
 }
 
 export async function archivedPeriods(limit = 24): Promise<StoredPeriod[]> {
@@ -366,6 +414,36 @@ export async function markBoardPaid(id: number): Promise<void> {
   if (!row) {
     throw new PeriodError('Only a frozen board with stored standings can be marked as paid.');
   }
+}
+
+/**
+ * Tick one winner off as tipped, or undo it. Only while the board is frozen and
+ * only for a place that won something. Returns the winner, or null if nothing
+ * changed because it was already in that state.
+ */
+export async function setWinnerPaid(
+  periodId: number,
+  rank: number,
+  paid: boolean,
+  by: string,
+): Promise<LeaderboardRow | null> {
+  const board = await periodById(periodId);
+  const winner = board?.frozenStandings?.find((row) => row.rank === rank && row.prize > 0);
+  if (!board || !winner) throw new PeriodError('That winner is not on this board.');
+  if (board.status !== 'frozen') {
+    throw new PeriodError('This board is already closed, so its payments cannot be changed.');
+  }
+  const changed = await one<{ rank: number }>(
+    paid
+      ? `INSERT INTO board_payouts (period_id, rank, paid_by)
+         SELECT id, $2::int, $3::text FROM lb_periods WHERE id = $1 AND status = 'frozen'
+         ON CONFLICT (period_id, rank) DO NOTHING RETURNING rank`
+      : `DELETE FROM board_payouts b USING lb_periods p
+          WHERE p.id = b.period_id AND p.status = 'frozen' AND b.period_id = $1 AND b.rank = $2
+          RETURNING b.rank`,
+    paid ? [periodId, rank, by] : [periodId, rank],
+  );
+  return changed ? winner : null;
 }
 
 /**

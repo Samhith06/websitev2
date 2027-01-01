@@ -1,7 +1,7 @@
 import Link from 'next/link';
 
-/** The two leaderboards — Razed wagering and Kick chat — side by side at the top of each. */
-export function LeaderboardTabs({ on }: { on: 'wager' | 'chat' }) {
+/** The two leaderboards and the Hall of Fame, side by side at the top of each. */
+export function LeaderboardTabs({ on }: { on: 'wager' | 'chat' | 'fame' }) {
   return (
     <nav className="tabs" aria-label="Leaderboards">
       <Link href="/leaderboard" className={on === 'wager' ? 'on' : undefined} aria-current={on === 'wager' ? 'page' : undefined}>
@@ -13,6 +13,13 @@ export function LeaderboardTabs({ on }: { on: 'wager' | 'chat' }) {
         aria-current={on === 'chat' ? 'page' : undefined}
       >
         Chat leaderboard
+      </Link>
+      <Link
+        href="/hall-of-fame"
+        className={on === 'fame' ? 'on' : undefined}
+        aria-current={on === 'fame' ? 'page' : undefined}
+      >
+        Hall of Fame
       </Link>
     </nav>
   );
