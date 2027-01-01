@@ -483,6 +483,52 @@ export async function pendingPayouts(): Promise<PayoutRow[]> {
   }));
 }
 
+export type PaidClaim = {
+  claimId: number;
+  userId: number;
+  username: string;
+  razedUsername: string | null;
+  threshold: number;
+  reward: number;
+  paidBy: string | null;
+  paidAt: string | null;
+};
+
+/** The claims marked paid most recently, so the payout screen can show its own work. */
+export async function recentPaidClaims(limit = 15): Promise<PaidClaim[]> {
+  const found = await rows<{
+    claim_id: string;
+    user_id: string;
+    username: string;
+    razed_username: string | null;
+    threshold: string;
+    reward: string;
+    paid_by: string | null;
+    paid_at: Date | null;
+  }>(
+    `SELECT c.id::text AS claim_id, c.user_id::text, u.discord_username AS username,
+            rl.username AS razed_username, t.threshold::text, c.reward::text, c.paid_by, c.paid_at
+       FROM milestone_claims c
+       JOIN users u           ON u.id = c.user_id
+       JOIN milestone_tiers t ON t.id = c.tier_id
+       LEFT JOIN razed_links rl ON rl.user_id = c.user_id
+      WHERE c.status = 'paid'
+      ORDER BY c.paid_at DESC NULLS LAST
+      LIMIT $1`,
+    [limit],
+  );
+  return found.map((r) => ({
+    claimId: Number(r.claim_id),
+    userId: Number(r.user_id),
+    username: r.username,
+    razedUsername: r.razed_username,
+    threshold: Number(r.threshold),
+    reward: Number(r.reward),
+    paidBy: r.paid_by,
+    paidAt: r.paid_at?.toISOString() ?? null,
+  }));
+}
+
 export type CycleSummary = {
   cycle: string;
   claims: number;

@@ -113,7 +113,16 @@ export function FreezeMonthButton() {
 }
 
 /** Closes out a frozen month once its winners have been tipped on Razed. */
-export function MarkBoardPaidButton({ periodId, label }: { periodId: number; label: string }) {
+export function MarkBoardPaidButton({
+  periodId,
+  label,
+  unpaid = 0,
+}: {
+  periodId: number;
+  label: string;
+  /** Winners not ticked off yet, so closing early is a choice and not a surprise. */
+  unpaid?: number;
+}) {
   return (
     <ActionButton
       label="Mark as paid"
@@ -126,6 +135,12 @@ export function MarkBoardPaidButton({ periodId, label }: { periodId: number; lab
               Do this once every winner has been tipped on Razed. Its claim page closes and it
               appears under Past winners on the public leaderboard.
             </p>
+            {unpaid > 0 ? (
+              <p style={{ margin: '0 0 10px', color: 'var(--red)' }}>
+                {unpaid} winner{unpaid === 1 ? ' is' : 's are'} not marked paid yet. Closing the
+                board counts everyone as paid.
+              </p>
+            ) : null}
             <p style={{ margin: 0 }}>The standings and prizes do not change.</p>
           </>
         ),

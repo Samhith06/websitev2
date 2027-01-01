@@ -1,4 +1,4 @@
-import { currentPeriod, potOf, prizeForRank } from '@/lib/store/periods';
+import { currentPeriod, nextWindow, potOf, prizeForRank } from '@/lib/store/periods';
 import { fetchRazedLeaderboard, toBoardRows } from '@/lib/razed';
 import { devBypass, roleFor } from '@/lib/admin';
 import { auth } from '@/auth';
@@ -44,11 +44,12 @@ export default async function AdminLeaderboardPage() {
     ? toBoardRows(feed.rows, (rank) => prizeForRank(period!.tiers, rank), { reveal: true })
     : [];
 
+  // `currentPeriod` falls back to the last board when none is open, so a board
+  // being there does not mean one is running.
+  const isOpen = period?.status === 'open';
+  const next = nextWindow(period);
+
   if (!period) {
-    // The current calendar month, as the default that usually needs no change.
-    const now = new Date();
-    const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0));
     return (
       <>
         <div className="sec-head">
@@ -62,10 +63,7 @@ export default async function AdminLeaderboardPage() {
           </div>
         </div>
         {isOwner ? (
-          <OpenPeriod
-            defaultStart={first.toISOString().slice(0, 10)}
-            defaultEnd={last.toISOString().slice(0, 10)}
-          />
+          <OpenPeriod defaultStart={next.start} defaultEnd={next.end} />
         ) : (
           <div className="emptyq">No monthly board is open. Only Matty can open one.</div>
         )}
@@ -80,14 +78,22 @@ export default async function AdminLeaderboardPage() {
     <>
       <div className="sec-head">
         <div>
-          <span className="eyebrow">{windowLabel} · live</span>
+          <span className="eyebrow">{windowLabel} · {isOpen ? 'live' : period.status}</span>
           <h1>Leaderboard</h1>
           <div className="sh-sub">
-            Standings are read-only from Razed. Prizes stay editable until the board freezes.
+            {isOpen
+              ? 'Standings are read-only from Razed. Prizes stay editable until the board freezes.'
+              : `This board is closed and no other is open. ${isOwner ? 'Open the next one below.' : 'Only Matty can open the next one.'}`}
           </div>
         </div>
-        {isOwner ? <FreezeMonthButton /> : null}
+        {isOwner && isOpen ? <FreezeMonthButton /> : null}
       </div>
+
+      {isOwner && !isOpen ? (
+        <div style={{ marginBottom: 18 }}>
+          <OpenPeriod defaultStart={next.start} defaultEnd={next.end} />
+        </div>
+      ) : null}
 
       <div className="kpis">
         <div className="kpi">

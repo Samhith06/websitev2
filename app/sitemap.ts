@@ -14,6 +14,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const pages: Array<[string, MetadataRoute.Sitemap[number]['changeFrequency'], number]> = [
     ['', 'daily', 1],
     ['/leaderboard', 'hourly', 0.9],
+    ['/hall-of-fame', 'daily', 0.7],
     ['/milestones', 'daily', 0.8],
     ['/community', 'daily', 0.8],
     ['/hunt', 'daily', 0.7],

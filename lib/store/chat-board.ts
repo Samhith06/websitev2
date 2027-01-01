@@ -77,7 +77,7 @@ export type PastChatWeek = {
 /* Counting                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export type CountOutcome = ChatVerdict | { counts: false; reason: 'offline' | 'frozen' | 'staff' };
+export type CountOutcome = ChatVerdict | { counts: false; reason: 'stopped' | 'offline' | 'frozen' | 'staff' };
 
 /**
  * Judge one chat message from a linked viewer and, if it passes, add a point.
@@ -92,14 +92,23 @@ export async function countChatMessage(userId: number, content: string): Promise
     : null;
 
   return tx(async (client) => {
-    const { rows: state } = await client.query<{ week: string; live: boolean; active: boolean; staff: boolean }>(
+    const { rows: state } = await client.query<{
+      week: string;
+      stopped: boolean;
+      live: boolean;
+      active: boolean;
+      staff: boolean;
+    }>(
       `SELECT ${WEEK_SQL}::text AS week,
+              EXISTS (SELECT 1 FROM settings WHERE key = 'chat_board_stopped' AND value = 'true'::jsonb) AS stopped,
               EXISTS (SELECT 1 FROM stream_sessions WHERE ended_at IS NULL) AS live,
               EXISTS (SELECT 1 FROM users WHERE id = $1 AND status = 'active') AS active,
               EXISTS (SELECT 1 FROM users WHERE id = $1 AND discord_id = ANY($2::text[])) AS staff`,
       [userId, staffDiscordIds()],
     );
-    const { week, live, active, staff } = state[0];
+    const { week, stopped, live, active, staff } = state[0];
+    // Stopped by the owner in /admin/chat.
+    if (stopped) return { counts: false, reason: 'stopped' } as const;
     // Off stream nothing is recorded at all: the board is for chatting while Matty is live.
     if (!live) return { counts: false, reason: 'offline' } as const;
     if (!active) return { counts: false, reason: 'frozen' } as const;

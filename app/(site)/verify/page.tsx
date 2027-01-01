@@ -123,7 +123,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   return (
     <div className="grid gap-3 sm:grid-cols-[36px_1fr]">
       <span className="font-mono text-[13px] tabular-nums text-brand">{String(n).padStart(2, '0')}</span>
-      <div>
+      <div className="min-w-0">
         <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
         <div className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{children}</div>
       </div>

@@ -38,6 +38,7 @@ import {
   setGameEnabled,
   setGameLimits,
   setGamesKilled,
+  setChatBoardStopped,
 } from '@/lib/store/settings';
 import type { GameSlug } from '@/lib/types';
 import {
@@ -55,6 +56,7 @@ import {
   currentPeriod,
   deleteTier,
   discardPeriod,
+  setWinnerPaid,
   freezeStandings,
   markBoardPaid,
   prizeForRank,
@@ -83,7 +85,9 @@ import {
   SlotError,
   addManualSlot,
   deleteSlot,
+  importHuntSlots,
   searchSlots,
+  setSlotImage,
   syncCatalog,
   type Slot,
 } from '@/lib/store/slots';
@@ -597,6 +601,41 @@ export async function markLeaderboardPaid(periodId: number): Promise<Outcome> {
   revalidatePath(`/leaderboard/${periodId}`);
   revalidatePath('/leaderboard/claim');
   return { ok: true, message: 'Marked as paid. It now shows under Past winners.' };
+}
+
+/**
+ * Tick one leaderboard winner off as tipped on Razed, or undo a mis-click. Any
+ * staff, like a milestone claim; closing the whole board stays with the owner.
+ */
+export async function markWinnerPaid(
+  periodId: number,
+  rank: number,
+  paid: boolean,
+): Promise<Outcome> {
+  const who = await staff();
+  if (!who) return DENIED;
+  if (!Number.isInteger(periodId) || !Number.isInteger(rank)) {
+    return { ok: false, error: 'Unknown winner.' };
+  }
+
+  try {
+    const winner = await setWinnerPaid(periodId, rank, paid, who.name);
+    if (winner) {
+      await record_({
+        actor: who.name,
+        actorDiscordId: who.discordId,
+        action: paid ? 'leaderboard.winner.paid' : 'leaderboard.winner.unpaid',
+        target: String(periodId),
+        detail: { rank, user: winner.username ?? winner.maskedUsername, amount: winner.prize },
+      });
+    }
+  } catch (error) {
+    if (error instanceof PeriodError) return { ok: false, error: error.message };
+    throw error;
+  }
+
+  revalidatePath('/admin/payouts');
+  return { ok: true, message: paid ? 'Marked paid.' : 'Marked as not paid.' };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2036,6 +2075,27 @@ export async function syncSlots(): Promise<Outcome> {
   };
 }
 
+export async function importHuntPictures(): Promise<Outcome> {
+  const who = await staff();
+  if (!who) return DENIED;
+  const result = await importHuntSlots();
+  if (!result.ok) return { ok: false, error: result.detail };
+  const { hunts, filled, added, missing } = result;
+  await record_({
+    actor: who.name,
+    actorDiscordId: who.discordId,
+    action: 'slots.hunt-import',
+    detail: { hunts, filled, added },
+  });
+  revalidatePath('/admin/slots');
+  revalidatePath('/slots');
+  revalidatePath('/hall-of-fame');
+  return {
+    ok: true,
+    message: `Read ${coins(hunts)} hunts: ${coins(filled)} pictures filled in, ${coins(added)} new slots added. ${coins(missing)} slots still have no picture.`,
+  };
+}
+
 export async function addSlot(formData: FormData): Promise<Outcome> {
   const who = await staff();
   if (!who) return DENIED;
@@ -2059,6 +2119,29 @@ export async function addSlot(formData: FormData): Promise<Outcome> {
     if (error instanceof SlotError) return { ok: false, error: error.message };
     throw error;
   }
+}
+
+export async function updateSlotImage(slotId: number, imageUrl: string): Promise<Outcome> {
+  const who = await staff();
+  if (!who) return DENIED;
+  let name: string;
+  try {
+    name = await setSlotImage(slotId, imageUrl);
+  } catch (error) {
+    if (error instanceof SlotError) return { ok: false, error: error.message };
+    throw error;
+  }
+  await record_({
+    actor: who.name,
+    actorDiscordId: who.discordId,
+    action: 'slots.image-set',
+    target: String(slotId),
+    detail: { name, imageUrl },
+  });
+  revalidatePath('/admin/slots');
+  revalidatePath('/slots');
+  revalidatePath('/hall-of-fame');
+  return { ok: true, message: `Picture saved for ${name}.` };
 }
 
 export async function removeSlot(slotId: number, name: string): Promise<Outcome> {
@@ -2851,6 +2934,30 @@ export async function settleChatWeeks(): Promise<Outcome> {
   return {
     ok: true,
     message: `Paid ${settled.length} week${settled.length === 1 ? '' : 's'}: ${coins(total)} MC to ${settled.reduce((n, w) => n + w.winners, 0)} winners.`,
+  };
+}
+
+/**
+ * Stop or restart the chat leaderboard. Stopping ends scoring from the next
+ * message; points already earned stand and are paid when their week ends.
+ */
+export async function stopChatBoard(stopped: boolean): Promise<Outcome> {
+  const who = await staff('owner');
+  if (!who) return DENIED;
+
+  await setChatBoardStopped(stopped, who.name);
+  await record_({
+    actor: who.name,
+    actorDiscordId: who.discordId,
+    action: stopped ? 'chatboard.stopped' : 'chatboard.restarted',
+  });
+  revalidatePath('/admin/chat');
+  revalidatePath('/leaderboard/chat');
+  return {
+    ok: true,
+    message: stopped
+      ? 'Stopped. Messages no longer score.'
+      : 'Running again. Messages score whenever the stream is live.',
   };
 }
 

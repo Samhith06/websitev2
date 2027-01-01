@@ -38,6 +38,23 @@ export async function setGamesKilled(killed: boolean, by: string): Promise<void>
   );
 }
 
+/**
+ * Stops the weekly chat leaderboard: no message scores while it is set. The
+ * counter reads the same row inside its own transaction (`countChatMessage`).
+ */
+export async function chatBoardIsStopped(): Promise<boolean> {
+  return readSetting<boolean>('chat_board_stopped', false);
+}
+
+export async function setChatBoardStopped(stopped: boolean, by: string): Promise<void> {
+  await write(
+    `INSERT INTO settings (key, value, updated_by, updated_at)
+     VALUES ('chat_board_stopped', $1::jsonb, $2, now())
+     ON CONFLICT (key) DO UPDATE SET value = $1::jsonb, updated_by = $2, updated_at = now()`,
+    [JSON.stringify(stopped), by],
+  );
+}
+
 export async function disabledGames(): Promise<GameSlug[]> {
   return readSetting<GameSlug[]>('games_disabled', []);
 }
