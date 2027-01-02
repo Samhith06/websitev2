@@ -31,6 +31,7 @@
  */
 
 import { RANKS, isRed, type Card, type Rank } from './cards';
+import { wholeCoins } from './games';
 
 // The card itself moved to `lib/cards.ts` when baccarat arrived — both games
 // need it and neither should import the other's rules to get it. Re-exported
@@ -240,7 +241,7 @@ export function openRound(shoe: Card[], bets: SeatBet[]): RoundState {
     if (seat.pairs > 0) {
       const win = perfectPairs(cards);
       if (win) {
-        const paid = Math.round(seat.pairs * win.multiplier);
+        const paid = wholeCoins(seat.pairs, win.multiplier);
         seat.sideWon += seat.pairs + paid;
         seat.notes.push(`${win.label} · +${paid}`);
       } else {
@@ -250,7 +251,7 @@ export function openRound(shoe: Card[], bets: SeatBet[]): RoundState {
     if (seat.plusThree > 0) {
       const win = twentyOnePlusThree(cards, upcard);
       if (win) {
-        const paid = Math.round(seat.plusThree * win.multiplier);
+        const paid = wholeCoins(seat.plusThree, win.multiplier);
         seat.sideWon += seat.plusThree + paid;
         seat.notes.push(`${win.label} · +${paid}`);
       } else {
@@ -435,7 +436,7 @@ export function settle(state: RoundState, shoe: Card[]): void {
       } else if (hand.blackjack && !dealerBlackjack) {
         hand.result = 'win';
         hand.resultLabel = 'Blackjack';
-        returned += hand.bet + Math.round(hand.bet * 1.5);
+        returned += hand.bet + wholeCoins(hand.bet, 1.5);
       } else if (hand.blackjack && dealerBlackjack) {
         hand.result = 'push';
         hand.resultLabel = 'Push';

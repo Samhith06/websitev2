@@ -3,6 +3,8 @@
  *
  * Deliberately reimplements the formulas from the written spec rather than
  * importing lib/games.ts, so a mistake in the library does not verify itself.
+ * The one exception is the last section, which is about the library: it runs the
+ * site's own payout code at every stake to prove no bet favours the player.
  */
 import { readFileSync } from 'node:fs';
 import { createHmac, createHash } from 'node:crypto';
@@ -327,6 +329,170 @@ function bankerDraws(banker, playerThird) {
   check('P(player) matches the published figure', pPlayer, 0.4462466, 1e-6);
   check('P(tie) matches the published figure', pTie, 0.0951560, 1e-6);
 }
+
+/* --------------------------------------------- mines and chicken run --- */
+
+/**
+ * What a round returns if you stop after k safe tiles: the multiplier, to two
+ * decimals, times the chance of getting there. Rounding is the only thing that
+ * moves it off 99%.
+ */
+console.log('\n--- Mines and Chicken Run, every stopping point ---');
+const stepGames = [
+  ['mines', 25, Array.from({ length: 24 }, (_, i) => i + 1)],
+  ['chicken run', 20, [1, 3, 5, 10]],
+];
+for (const [name, tiles, trapCounts] of stepGames) {
+  let low = 1;
+  let high = 0;
+  for (const traps of trapCounts) {
+    for (let k = 1; k <= tiles - traps; k++) {
+      const chance = comb(tiles - traps, k) / comb(tiles, k);
+      const rtp = (Math.round((0.99 / chance) * 100) / 100) * chance;
+      low = Math.min(low, rtp);
+      high = Math.max(high, rtp);
+    }
+  }
+  check(`${name}, lowest return`, low, 0.99, 0.005);
+  check(`${name}, highest return`, high, 0.99, 0.005);
+}
+const stepMult = (tiles, traps, k) =>
+  Math.round(((0.99 * comb(tiles, k)) / comb(tiles - traps, k)) * 100) / 100;
+check('mines: 3 mines, 5 gems', stepMult(25, 3, 5), 2.0, 0);
+check('mines: 24 mines, 1 gem', stepMult(25, 24, 1), 24.75, 0);
+check('mines: 12 mines, all 13 gems', stepMult(25, 12, 13), 5148297, 0.01);
+check('chicken: easy, all 19 lanes', stepMult(20, 1, 19), 19.8, 0);
+check('chicken: medium, all 17 lanes', stepMult(20, 3, 17), 1128.6, 0);
+
+/* The traps themselves: every tile equally likely, and survival as priced. */
+const STEP_ROUNDS = 60_000;
+for (const [name, tiles, traps, k] of [['mines', 25, 3, 5], ['chicken run', 20, 5, 4]]) {
+  const hits = new Array(tiles).fill(0);
+  let survived = 0;
+  for (let n = 0; n < STEP_ROUNDS; n++) {
+    const order = Array.from({ length: tiles }, (_, i) => i);
+    const f = floats('step-check', 'step', n, tiles - 1);
+    for (let i = 0; i < tiles - 1; i++) {
+      const j = i + Math.floor(f[i] * (tiles - i));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    const set = order.slice(0, traps);
+    for (const t of set) hits[t]++;
+    if (set.every((t) => t >= k)) survived++;
+  }
+  const expected = (STEP_ROUNDS * traps) / tiles;
+  check(`${name}, most uneven tile`, Math.max(...hits.map((h) => Math.abs(h / expected - 1))), 0, 0.06);
+  check(`${name}, survives ${k} tiles`, survived / STEP_ROUNDS, comb(tiles - traps, k) / comb(tiles, k), 0.01);
+}
+
+/* -------------------------------------------------- whole-coin payouts --- */
+
+/**
+ * Coins are whole, so a payout has to be rounded, and rounding a win up on a
+ * small stake can return more than was ever staked. Every bet below is settled
+ * by the code the site runs, at every stake on the table, and weighed by odds
+ * worked out here.
+ */
+console.log('\n--- Whole-coin payouts, every stake from 10 to 100 ---');
+const games = await import('../lib/games.ts');
+const baccarat = await import('../lib/baccarat.ts');
+const blackjack = await import('../lib/blackjack.ts');
+
+/** `odds` is [chance, what the stake returns] for every way of being paid. */
+function neverFavoursPlayer(name, bets) {
+  let high = { rtp: 0 };
+  let low = { rtp: 9 };
+  let over = 0;
+  let count = 0;
+  for (const [label, stake, odds] of bets) {
+    const rtp = odds.reduce((sum, [chance, back]) => sum + chance * back, 0) / stake;
+    count++;
+    if (rtp > 1) over++;
+    if (rtp > high.rtp) high = { rtp, label, stake };
+    if (rtp < low.rtp) low = { rtp, label, stake };
+  }
+  if (over || !count) failures++;
+  const at = (x) => `${(x.rtp * 100).toFixed(2)}% (${x.stake} on ${x.label})`;
+  console.log(`${over || !count ? 'FAIL' : 'PASS'}  ${name.padEnd(14)} ${over} of ${count} over 100%   best ${at(high)}   worst ${at(low)}`);
+}
+const stakes = Array.from({ length: 91 }, (_, i) => i + 10);
+const anyStake = Array.from({ length: 100 }, (_, i) => i + 1);
+function* each(list, options, odds) {
+  for (const option of options) for (const stake of list) yield [option.label ?? option, stake, odds(option, stake)];
+}
+
+// The roll is 0.00 to 100.00 in hundredths, so 10,001 results.
+neverFavoursPlayer('dice', each(stakes, Array.from({ length: 9301 }, (_, i) => (i + 200) / 100), (chance, stake) => [
+  [Math.round(chance * 100) / 10001, games.capPayout(stake, games.diceMultiplier(chance))],
+]));
+const targets = [...Array.from({ length: 1900 }, (_, i) => (i + 101) / 100), 50, 99.99, 1234.56, 1_000_000];
+neverFavoursPlayer('limbo', each(stakes, targets, (target, stake) => [
+  [0.99 / target, games.capPayout(stake, games.limboMultiplier(target))],
+]));
+neverFavoursPlayer('wheel', each(stakes, Object.keys(WHEELS), (risk, stake) =>
+  WHEELS[risk].map((m) => [1 / 24, games.capPayout(stake, m)])));
+const kenoBets = Object.entries(paytables.paytables).flatMap(([risk, byPicks]) =>
+  Object.entries(byPicks).map(([n, table]) => ({ label: `${risk} ${n}`, n: Number(n), table })));
+neverFavoursPlayer('keno', each(stakes, kenoBets, ({ n, table }, stake) =>
+  table.map((m, hits) => [(comb(n, hits) * comb(BOARD - n, DRAWN - hits)) / comb(BOARD, DRAWN), games.capPayout(stake, m)])));
+for (const [name, tiles, trapCounts] of stepGames) {
+  const stops = trapCounts.flatMap((traps) => Array.from({ length: tiles - traps }, (_, i) => ({ label: `${traps} traps, stop at ${i + 1}`, traps, k: i + 1 })));
+  neverFavoursPlayer(name, each(stakes, stops, ({ traps, k }, stake) => [
+    [comb(tiles - traps, k) / comb(tiles, k), games.capPayout(stake, games.stepMultiplier(name === 'mines' ? 'mines' : 'chicken', traps, k))],
+  ]));
+}
+
+// One spot of a spread can be a single coin.
+const spot = (bet, stake, coup) => baccarat.settleCoup({ ...baccarat.emptySpread(), [bet]: stake }, { outcome: 'none', playerPair: false, bankerPair: false, ...coup }).returned;
+neverFavoursPlayer('baccarat', each(anyStake, [
+  { label: 'player', p: 0.4462466, coup: { outcome: 'player' }, push: true },
+  { label: 'banker', p: 0.4585974, coup: { outcome: 'banker' }, push: true },
+  { label: 'tie', p: 0.095156, coup: { outcome: 'tie' } },
+  { label: 'playerPair', p: 31 / 415, coup: { playerPair: true } },
+  { label: 'bankerPair', p: 31 / 415, coup: { bankerPair: true } },
+], ({ label, p, coup, push }, stake) => [
+  [p, spot(label, stake, coup)],
+  ...(push ? [[0.095156, spot(label, stake, { outcome: 'tie' })]] : []),
+]));
+
+// Blackjack's side bets, dealt through the site's own table: your first card,
+// the dealer's upcard, your second card, the hole card.
+const RANK_LIST = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const faces = RANK_LIST.flatMap((r) => ['S', 'H', 'D', 'C'].map((s) => ({ r, s })));
+const openWith = (a, b, up, hole, bet) => {
+  const shoe = [a, up, b, hole, ...faces];
+  return [blackjack.openRound(shoe, [{ main: 10, pairs: 0, plusThree: 0, ...bet }]), shoe];
+};
+const two = { r: '2', s: 'S' };
+const pairs = [[5, 'S'], [6, 'C'], [12, 'H']].map(([ways, s]) => [ways / 311, { r: '8', s }]);
+neverFavoursPlayer('perfect pairs', each(anyStake, ['any hand'], (_, stake) =>
+  pairs.map(([chance, second]) => [chance, openWith({ r: '8', s: 'S' }, second, two, two, { pairs: stake })[0].seats[0].sideWon])));
+
+const threes = new Map();
+for (const a of faces) for (const b of faces) for (const up of faces) {
+  const same = (x, y) => x === y;
+  const ways = 6 * (same(a, b) ? 5 : 6) * (6 - same(a, up) - same(b, up));
+  const suited = a.s === b.s && b.s === up.s;
+  const trips = a.r === b.r && b.r === up.r;
+  const o = [a, b, up].map((c) => RANK_LIST.indexOf(c.r)).sort((x, y) => x - y);
+  const straight = (o[1] === o[0] + 1 && o[2] === o[1] + 1) || o.join() === '0,11,12';
+  if (!suited && !trips && !straight) continue;
+  const kind = [suited, trips, straight].join();
+  const seen = threes.get(kind) ?? { chance: 0, hand: [a, b, up] };
+  seen.chance += ways / (312 * 311 * 310);
+  threes.set(kind, seen);
+}
+neverFavoursPlayer('21+3', each(anyStake, ['any hand'], (_, stake) =>
+  [...threes.values()].map(({ chance, hand }) => [chance, openWith(...hand, two, { plusThree: stake })[0].seats[0].sideWon])));
+
+// A natural never pays more than 3:2.
+let overpaid = 0;
+for (const stake of anyStake) {
+  const [round, shoe] = openWith({ r: 'A', s: 'S' }, { r: 'K', s: 'H' }, { r: '9', s: 'S' }, { r: '9', s: 'H' }, { main: stake });
+  blackjack.settle(round, shoe);
+  if (round.returned !== stake + Math.floor((stake * 3) / 2)) overpaid++;
+}
+check('blackjacks not paid 3:2 rounded down', overpaid, 0, 0);
 
 console.log(`\n${failures === 0 ? 'ALL CHECKS PASSED' : `${failures} CHECK(S) FAILED`}`);
 process.exit(failures === 0 ? 0 : 1);

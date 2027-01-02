@@ -1,9 +1,9 @@
 /**
  * The scheduler.
  *
- * Three jobs need to run on a timer: the coin tick, the Razed sync and the
- * badge sweep. Each already had an endpoint behind `CRON_SECRET`, and nothing
- * was calling them — so viewers only earned when somebody remembered, and the
+ * Four jobs need to run on a timer: the coin tick, the Razed sync, the badge
+ * sweep and the Discord standings. The first three already had an endpoint
+ * behind `CRON_SECRET`, and nothing was calling them — so viewers only earned when somebody remembered, and the
  * leaderboard was only as fresh as the last button press.
  *
  * Railway's own cron cannot do this job. Its shortest interval is five minutes
@@ -32,6 +32,7 @@
  *   /api/razed/sync    refuses a sync less than eight minutes after the last.
  *   /api/badges/sweep  awards with ON CONFLICT DO NOTHING, so re-awarding is a
  *                      no-op rather than a duplicate row.
+ *   /api/leaderboard/announce  claims each post in the database before sending.
  *
  * Set `DISABLE_SCHEDULER=true` to switch it off — for an instance that should
  * not schedule, or to hand the job back to an external scheduler.
@@ -45,6 +46,8 @@ const JOBS = [
   { name: 'razed', path: '/api/razed/sync', everyMinutes: 10, firstRunAfterSeconds: 90 },
   /** Badges are not time-critical; this only has to beat somebody noticing. */
   { name: 'badges', path: '/api/badges/sweep', everyMinutes: 15, firstRunAfterSeconds: 150 },
+  /** The Discord standings, due at 9pm UK and when a stream starts. Usually does nothing. */
+  { name: 'discord', path: '/api/leaderboard/announce', everyMinutes: 1, firstRunAfterSeconds: 45 },
 ] as const;
 
 export async function register() {
@@ -143,6 +146,7 @@ function worthLogging(name: string, body: Record<string, unknown> | null): boole
   if (!body) return true;
   if (name === 'tick') return body.ran === true;
   if (name === 'razed') return body.ran === true || body.ok === false;
+  if (name === 'discord') return body.daily === true || body.live === true;
   if (name === 'badges') return typeof body.awarded === 'number' && body.awarded > 0;
   return true;
 }

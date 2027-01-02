@@ -4,9 +4,9 @@ import { apply } from '@/lib/store/coins';
 import { record as audit } from '@/lib/store/audit';
 
 /**
- * Coins handed out from Kick chat with `!add @name 500`.
+ * Coins handed out from Kick chat with `!add @name 500` and `!marbles @name`.
  *
- * Who may do it is decided before this is called (see `lib/add-command.ts`);
+ * Who may do it is decided before this is called (see `lib/add-command.ts` and `lib/marbles-command.ts`);
  * this only pays. The coins go through the ledger like every other movement,
  * so the member sees "Gift from sunnyrocks in Kick chat" in their history,
  * and each grant lands in the audit log under the giver's name.
@@ -22,6 +22,7 @@ export async function grantFromChat(input: {
   giverUsername: string;
   targetUsername: string;
   amount: number;
+  command: '!add' | '!marbles';
   /** Kick's message id: a retried delivery must not pay twice. */
   messageId: string;
 }): Promise<ChatGrantOutcome> {
@@ -53,7 +54,10 @@ export async function grantFromChat(input: {
       userId,
       delta: input.amount,
       kind: 'giveaway',
-      reason: `Gift from ${input.giverUsername} in Kick chat`,
+      reason:
+        input.command === '!marbles'
+          ? 'Marbles win in Kick chat'
+          : `Gift from ${input.giverUsername} in Kick chat`,
       refType: REF_TYPE,
       refId: input.messageId || null,
     });
@@ -74,7 +78,7 @@ export async function grantFromChat(input: {
     target: String(result.userId),
     detail: {
       delta: input.amount,
-      via: '!add',
+      via: input.command,
       kickUsername: result.kickUsername,
       messageId: input.messageId || null,
       after: result.balanceAfter,

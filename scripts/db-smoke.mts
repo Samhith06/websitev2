@@ -171,8 +171,8 @@ check('a repeated key moves no coins', (await coins.balanceOf(alice.id)).balance
 
 // Two rounds at once on different keys must not share a nonce.
 const [a, b] = await Promise.all([
-  play.playRound({ userId: alice.id, game: 'dice', bet: 10, idempotencyKey: 'race-a', resolve: lose }),
-  play.playRound({ userId: alice.id, game: 'dice', bet: 10, idempotencyKey: 'race-b', resolve: lose }),
+  play.playRound({ userId: alice.id, game: 'dice', bet: 20, idempotencyKey: 'race-a', resolve: lose }),
+  play.playRound({ userId: alice.id, game: 'dice', bet: 20, idempotencyKey: 'race-b', resolve: lose }),
 ]);
 check('both concurrent rounds settle', a.ok && b.ok);
 check('concurrent rounds get different nonces', a.ok && b.ok && a.round.nonce !== b.round.nonce,
@@ -181,11 +181,11 @@ check('concurrent rounds get different nonces', a.ok && b.ok && a.round.nonce !=
 // The same key twice at once is one bet.
 const beforeDouble = (await coins.balanceOf(alice.id)).balance;
 await Promise.all([
-  play.playRound({ userId: alice.id, game: 'dice', bet: 10, idempotencyKey: 'dup', resolve: lose }),
-  play.playRound({ userId: alice.id, game: 'dice', bet: 10, idempotencyKey: 'dup', resolve: lose }),
+  play.playRound({ userId: alice.id, game: 'dice', bet: 20, idempotencyKey: 'dup', resolve: lose }),
+  play.playRound({ userId: alice.id, game: 'dice', bet: 20, idempotencyKey: 'dup', resolve: lose }),
 ]);
 const afterDouble = (await coins.balanceOf(alice.id)).balance;
-check('a double-tap is charged once', afterDouble === beforeDouble - 10, `${beforeDouble} -> ${afterDouble}`);
+check('a double-tap is charged once', afterDouble === beforeDouble - 20, `${beforeDouble} -> ${afterDouble}`);
 
 const broke = await play.playRound({
   userId: bob.id, game: 'limbo', bet: 50, idempotencyKey: 'bob-1', resolve: win,
@@ -193,9 +193,9 @@ const broke = await play.playRound({
 check('no coins means no round', broke.ok === false && broke.error === 'insufficient-coins');
 
 const tiny = await play.playRound({
-  userId: alice.id, game: 'limbo', bet: 1, idempotencyKey: 'tiny', resolve: win,
+  userId: alice.id, game: 'limbo', bet: 19, idempotencyKey: 'tiny', resolve: win,
 });
-check('a bet below the minimum is refused', tiny.ok === false && tiny.error === 'bet-below-minimum');
+check('19 is below the minimum of 20', tiny.ok === false && tiny.error === 'bet-below-minimum' && tiny.limit === 20);
 
 /* -------------------------------------------------------------------------- */
 section('seed rotation');
@@ -357,9 +357,9 @@ const youtube = await clips.createClip({
   title: 'A big win', status: 'draft', bet: 20, payout: 5000,
 });
 check('a YouTube link is recognised', youtube.source === 'youtube' && youtube.id === 'yt_abc123XYZ');
-check('a draft is not public', (await clips.publishedBigWins()).length === 0);
+check('a draft is not public', (await clips.listClips({ kind: 'big_win', status: 'published', limit: 24 })).length === 0);
 await clips.setClipStatus(youtube.id, 'published');
-check('publishing makes it public', (await clips.publishedBigWins()).length === 1);
+check('publishing makes it public', (await clips.listClips({ kind: 'big_win', status: 'published', limit: 24 })).length === 1);
 check('a short is 9:16', clips.parseSourceUrl('https://youtube.com/shorts/xyz789')?.aspect === '9:16');
 
 let badHost: string | null = null;
@@ -609,7 +609,7 @@ section('rate limits');
 const flood: boolean[] = [];
 for (let i = 0; i < 3; i += 1) {
   const r = await play.playRound({
-    userId: bob.id, game: 'limbo', bet: 10, idempotencyKey: 'flood-' + i, resolve: lose,
+    userId: bob.id, game: 'limbo', bet: 20, idempotencyKey: 'flood-' + i, resolve: lose,
   });
   flood.push(r.ok === false && r.error === 'rate-limited');
 }
@@ -619,7 +619,7 @@ check('the limit is not hit by ordinary play', flood.every((x) => x === false));
 section('blackjack');
 
 await coins.record({ userId: bob.id, delta: 4000, kind: 'adjustment', reason: 'blackjack float' });
-const bjStart = (await coins.balanceOf(bob.id)).balance;
+let bjStart = (await coins.balanceOf(bob.id)).balance;
 
 const noBet = await blackjack.openBlackjack({
   userId: bob.id, bets: [{ main: 0, pairs: 0, plusThree: 0 }], idempotencyKey: 'bj-none',
@@ -631,14 +631,28 @@ const sideOnly = await blackjack.openBlackjack({
 });
 check('a side bet without a main bet is refused', 'ok' in sideOnly && sideOnly.ok === false);
 
+const tooSmall = await blackjack.openBlackjack({
+  userId: bob.id, bets: [{ main: 10, pairs: 5, plusThree: 4 }], idempotencyKey: 'bj-small',
+});
+check('the three bets together must reach 20', 'ok' in tooSmall && tooSmall.ok === false && tooSmall.error === 'bet-below-minimum');
+
 const tooBig = await blackjack.openBlackjack({
   userId: bob.id, bets: [{ main: 500, pairs: 0, plusThree: 0 }], idempotencyKey: 'bj-big',
 });
 check('a stake over the cap is refused', 'ok' in tooBig && tooBig.ok === false);
 
-const dealt = await blackjack.openBlackjack({
-  userId: bob.id, bets: [{ main: 20, pairs: 10, plusThree: 10 }], idempotencyKey: 'bj-1',
+// A natural on either side ends the round at the deal, and the checks below need
+// a hand still in play, so deal until one is. Each round has its own key.
+let bjKey = 'bj-1';
+const dealOne = () => blackjack.openBlackjack({
+  userId: bob.id, bets: [{ main: 20, pairs: 10, plusThree: 10 }], idempotencyKey: bjKey,
 });
+let dealt = await dealOne();
+for (let i = 2; !('ok' in dealt) && dealt.state.phase === 'settled' && i < 20; i += 1) {
+  bjStart = (await coins.balanceOf(bob.id)).balance;
+  bjKey = `bj-again-${i}`;
+  dealt = await dealOne();
+}
 check('a hand is dealt', !('ok' in dealt), 'ok' in dealt ? dealt.detail ?? dealt.error : '');
 
 if (!('ok' in dealt)) {
@@ -651,9 +665,7 @@ if (!('ok' in dealt)) {
   check('side bets resolved at the deal', dealt.state.seats[0].notes.length === 2,
     dealt.state.seats[0].notes.join(' / '));
 
-  const replay = await blackjack.openBlackjack({
-    userId: bob.id, bets: [{ main: 20, pairs: 10, plusThree: 10 }], idempotencyKey: 'bj-1',
-  });
+  const replay = await dealOne();
   check('a repeated deal is the same hand', !('ok' in replay) && replay.roundId === dealt.roundId);
 
   const second = await blackjack.openBlackjack({
@@ -722,6 +734,212 @@ check('a shoe holds 312 cards', shoeA.length === 312);
 }
 
 /* -------------------------------------------------------------------------- */
+section('mines and chicken run');
+{
+  const step = await import('../lib/store/step-games');
+  const { trapOrder } = await import('../lib/fairness');
+  const { capPayout, stepMultiplier } = await import('../lib/games');
+  const gus = await accounts.ensureUser({ discordId: 'd-gus', discordUsername: 'gus' });
+  await coins.record({ userId: gus.id, delta: 5000, kind: 'adjustment', reason: 'step float' });
+  const balance = async () => (await coins.balanceOf(gus.id)).balance;
+  const isView = (r: unknown): r is import('../lib/store/step-games').StepView => !('ok' in (r as object));
+  const view = (r: Awaited<ReturnType<typeof step.openStep>>) => {
+    if (!isView(r)) throw new Error(JSON.stringify(r));
+    return r;
+  };
+  /** Where the traps really are, read the way only the server can. */
+  const trapsFor = async (game: 'mines' | 'chicken') => {
+    const [r] = await rows<{ server_seed: string; client_seed: string; nonce: number; traps: number }>(
+      `SELECT p.server_seed, p.client_seed, r.nonce, r.traps FROM step_rounds r
+         JOIN seed_pairs p ON p.id = r.seed_pair_id
+        WHERE r.user_id = $1 AND r.game = $2 ORDER BY r.id DESC LIMIT 1`, [gus.id, game]);
+    return trapOrder(r.server_seed, r.client_seed, r.nonce, game).slice(0, r.traps);
+  };
+  const open = (game: 'mines' | 'chicken', traps: number, key: string, bet = 100) =>
+    step.openStep({ userId: gus.id, game, bet, traps, idempotencyKey: key });
+
+  for (const traps of [0, 25, 2.5, NaN]) {
+    check(`mines refuses ${traps} mines`, !isView(await open('mines', traps, `bad-${traps}`)));
+  }
+  check('chicken refuses a made-up difficulty', !isView(await open('chicken', 2, 'bad-c')));
+  for (const game of ['mines', 'chicken'] as const) {
+    const small = await open(game, 3, `small-${game}`, 19);
+    check(`${game} refuses 19`, !isView(small) && small.error === 'bet-below-minimum');
+  }
+  check('refusals take nothing', (await balance()) === 5000);
+
+  const opened = view(await open('mines', 3, 'm1'));
+  check('opening takes the stake', opened.balance === 4900 && opened.phase === 'playing');
+  check('and shows no mines', opened.reveal === null);
+  check('the same request is the same round', view(await open('mines', 3, 'm1')).nonce === opened.nonce && (await balance()) === 4900);
+  check('a second board is refused', !isView(await open('mines', 3, 'm1b')));
+  check('cashing out on nothing is refused', !isView(await step.cashOut(gus.id, 'mines')));
+  const blocked = await play.rotateSeed(gus.id);
+  check('the seed cannot be revealed mid-round', blocked.ok === false);
+
+  const mines = await trapsFor('mines');
+  const safe = Array.from({ length: 25 }, (_, i) => i).filter((t) => !mines.includes(t));
+  const one = view(await step.takeStep({ userId: gus.id, game: 'mines', at: 0, tile: safe[0] }));
+  check('a gem raises the multiplier', one.multiplier === 1.13 && one.payout === 113 && one.reveal === null);
+  const stale = view(await step.takeStep({ userId: gus.id, game: 'mines', at: 0, tile: mines[0] }));
+  check('a stale tap does nothing', stale.phase === 'playing' && stale.picks.length === 1);
+  const repeat = view(await step.takeStep({ userId: gus.id, game: 'mines', at: 1, tile: safe[0] }));
+  check('nor does the same tile again', repeat.picks.length === 1);
+  for (const tile of [-1, 25, 1.5]) {
+    check(`tile ${tile} is refused`, !isView(await step.takeStep({ userId: gus.id, game: 'mines', at: 1, tile })));
+  }
+  await step.takeStep({ userId: gus.id, game: 'mines', at: 1, tile: safe[1] });
+  check('a reload finds the round', (await step.currentStep(gus.id, 'mines'))?.picks.length === 2);
+  const both = await Promise.all([step.cashOut(gus.id, 'mines'), step.cashOut(gus.id, 'mines')]);
+  check('cashing out twice pays once', both.filter(isView).length === 1 && (await balance()) === 4900 + capPayout(100, stepMultiplier('mines', 3, 2)));
+  const won = both.find(isView)!;
+  check('and then the mines are shown', won.phase === 'won' && won.reveal?.length === 3);
+
+  const beforeLoss = await balance();
+  await open('mines', 5, 'm2');
+  const lost = view(await step.takeStep({ userId: gus.id, game: 'mines', at: 0, tile: (await trapsFor('mines'))[0] }));
+  check('a mine loses the stake', lost.phase === 'lost' && lost.payout === 0 && (await balance()) === beforeLoss - 100);
+
+  await open('mines', 24, 'm3');
+  const hidden = await trapsFor('mines');
+  const only = Array.from({ length: 25 }, (_, i) => i).find((t) => !hidden.includes(t))!;
+  const cleared = view(await step.takeStep({ userId: gus.id, game: 'mines', at: 0, tile: only }));
+  check('the last gem cashes out by itself', cleared.phase === 'won' && cleared.payout === 2475);
+
+  let chickenWins = 0;
+  let chickenLosses = 0;
+  for (let i = 0; i < 8; i += 1) {
+    await open('chicken', 10, `c${i}`, 20);
+    const cars = await trapsFor('chicken');
+    const moved = view(await step.takeStep({ userId: gus.id, game: 'chicken', at: 0, tile: 19 }));
+    const shouldLose = cars.includes(0);
+    if (shouldLose !== (moved.phase === 'lost')) chickenWins = -99;
+    if (moved.phase === 'lost') chickenLosses += 1;
+    else {
+      chickenWins += 1;
+      const out = view(await step.cashOut(gus.id, 'chicken'));
+      if (out.payout !== 39) chickenWins = -99;
+    }
+  }
+  check('the chicken always takes the next lane, and the cars decide', chickenWins >= 0 && chickenWins + chickenLosses === 8, `${chickenWins}/${chickenLosses}`);
+
+  const [ledger] = await rows<{ net: number }>(
+    `SELECT sum(delta)::int AS net FROM coin_ledger WHERE user_id = $1 AND kind = 'game'`, [gus.id]);
+  const [history] = await rows<{ net: number; n: number }>(
+    `SELECT sum(payout - bet)::int AS net, count(*)::int AS n FROM game_rounds WHERE user_id = $1`, [gus.id]);
+  check('history and ledger agree', ledger.net === history.net && history.n === 11, JSON.stringify([ledger, history]));
+  check('with nothing open the seed rotates', (await play.rotateSeed(gus.id)).ok === true);
+}
+
+/* -------------------------------------------------------------------------- */
+section('!marbles in Kick chat');
+{
+  const { canUseMarblesCommand, marblesSignUpReply, parseMarblesCommand } = await import('../lib/marbles-command');
+  const { grantFromChat } = await import('../lib/store/chat-grants');
+  const { findVerificationCode } = await import('../lib/kick');
+  const bot = await import('../lib/store/kick-bot');
+  check('Matty and Sunnyrocks may use it', canUseMarblesCommand('MattySpinss') && canUseMarblesCommand('Sunnyrocks'));
+  check('nobody else may', !canUseMarblesCommand('mattyspins') && !canUseMarblesCommand('viewer'));
+  check('it reads the name with or without the @', parseMarblesCommand('!marbles @Winner_1') === 'Winner_1' && parseMarblesCommand(' !MARBLES winner ') === 'winner');
+  check('and nothing else', [ '!marbles', '!marbles @a b', '!marblesx @a', 'hi !marbles @a' ].every((m) => parseMarblesCommand(m) === null));
+
+  const winner = await accounts.ensureUser({ discordId: 'd-marble', discordUsername: 'marble' });
+  await write(`INSERT INTO kick_links (user_id, kick_user_id, kick_username) VALUES ($1, 'k-marble', 'MarbleFan')`, [winner.id]);
+  const pay = (targetUsername: string, messageId: string) =>
+    grantFromChat({ giverUsername: 'mattyspinss', targetUsername, amount: 500, command: '!marbles', messageId });
+  check('a linked winner gets 500', (await pay('marblefan', 'mm-1')).ok && (await coins.balanceOf(winner.id)).balance === 500);
+  check('a repeated delivery does not pay twice', !(await pay('marblefan', 'mm-1')).ok && (await coins.balanceOf(winner.id)).balance === 500);
+  check('a second win does', (await pay('marblefan', 'mm-2')).ok && (await coins.balanceOf(winner.id)).balance === 1000);
+  const stranger = await pay('nobody_here', 'mm-3');
+  check('a stranger is reported as not linked', !stranger.ok && stranger.reason === 'not-linked');
+
+  const reply = marblesSignUpReply('a'.repeat(40));
+  check('the sign-up reply fits Kick’s limit', reply.length <= 500, String(reply.length));
+  check('and is not mistaken for a code', findVerificationCode(reply) === null);
+
+  const realFetch = globalThis.fetch;
+  const sent: Array<{ url: string; auth: string; body: any }> = [];
+  let refreshes = 0;
+  process.env.KICK_CLIENT_ID = 'smoke';
+  process.env.KICK_CLIENT_SECRET = 'smoke';
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    if (url.includes('/oauth/token')) {
+      const params = new URLSearchParams(String(init?.body));
+      if (params.get('grant_type') === 'refresh_token') refreshes += 1;
+      return json({ access_token: `t-${params.get('grant_type')}`, refresh_token: 'r2', expires_in: 7200 });
+    }
+    if (url.includes('/channels')) return json({ data: [{ broadcaster_user_id: 77 }] });
+    if (url.endsWith('/users')) return json({ data: [{ user_id: 5, name: 'HelperBot' }] });
+    sent.push({ url, auth: String((init?.headers as any).Authorization), body: JSON.parse(String(init?.body)) });
+    return json({ data: { is_sent: true } });
+  }) as typeof fetch;
+
+  check('with no account connected it stays quiet', (await bot.sendChat('hello')) === false && sent.length === 0);
+  check('connecting remembers whose account it is', (await bot.connectBot('code', 'verifier')) === 'HelperBot' && (await bot.connectedBot()) === 'HelperBot');
+  check('then it can talk in chat', (await bot.sendChat(reply)) === true && sent[0].body.broadcaster_user_id === 77 && sent[0].body.content === reply);
+  await write(`UPDATE kick_bot SET expires_at = now() - interval '1 hour'`);
+  await Promise.all([bot.sendChat('one'), bot.sendChat('two')]);
+  check('an expired login is renewed once', refreshes === 1 && sent[2].auth === 'Bearer t-refresh_token', String(refreshes));
+  check('the login is never in the settings list', !JSON.stringify(await rows('SELECT * FROM settings')).includes('t-refresh_token'));
+  globalThis.fetch = realFetch;
+}
+
+/* -------------------------------------------------------------------------- */
+section('games history');
+{
+  const { betsFor, memberActivity } = await import('../lib/store/member-detail');
+  const ivy = await accounts.ensureUser({ discordId: 'd-ivy', discordUsername: 'ivy' });
+  await coins.record({ userId: ivy.id, delta: 5000, kind: 'adjustment', reason: 'history float' });
+  // Six bets, then move five of them to just either side of each boundary.
+  const made: string[] = [];
+  const bets: Array<[import('../lib/types').GameSlug, number, number]> = [
+    ['dice', 20, 39], ['dice', 50, 0], ['limbo', 20, 100], ['keno', 20, 0], ['wheel', 30, 0], ['wheel', 40, 80],
+  ];
+  for (const [i, [game, bet, payout]] of bets.entries()) {
+    const r = await play.playRound({
+      userId: ivy.id, game, bet, idempotencyKey: `h${i}`,
+      resolve: () => ({ multiplier: payout / bet, payout, outcome: {} }),
+    });
+    if (!r.ok) throw new Error(JSON.stringify(r));
+    made.push(r.round.id);
+  }
+  const uk = (unit: string) => `date_trunc('${unit}', now() AT TIME ZONE 'Europe/London') AT TIME ZONE 'Europe/London'`;
+  const move = (i: number, at: string) => write(`UPDATE game_rounds SET created_at = ${at} WHERE id = $1`, [made[i]]);
+  await move(1, uk('day'));
+  await move(2, `${uk('day')} - interval '1 second'`);
+  await move(3, `${uk('week')} - interval '1 second'`);
+  await move(4, `${uk('month')} - interval '1 second'`);
+  await move(5, `now() - interval '400 days'`);
+
+  // The same sums done by hand from the moved rows.
+  const placed = await rows<{ bet: number; payout: number; d: boolean; w: boolean; m: boolean }>(
+    `SELECT bet, payout, created_at >= ${uk('day')} AS d, created_at >= ${uk('week')} AS w, created_at >= ${uk('month')} AS m
+       FROM game_rounds WHERE user_id = $1`, [ivy.id]);
+  const net = (list: typeof placed) => list.reduce((n, r) => n + r.payout - r.bet, 0);
+  const { games, gamesByGame } = await memberActivity(ivy.id);
+  check('today starts at midnight UK time', games.today.net === 19 - 50 && games.today.rounds === 2, String(games.today.net));
+  check('this week is right', games.week.net === net(placed.filter((r) => r.w)), String(games.week.net));
+  check('this month is right', games.month.net === net(placed.filter((r) => r.m)), String(games.month.net));
+  check('all time is right', games.all.net === 19 - 50 + 80 - 20 - 30 + 40 && games.all.rounds === 6, String(games.all.net));
+  check('the games add up to the total',
+    (['today', 'week', 'month', 'all'] as const).every((k) => gamesByGame.reduce((n, g) => n + g[k].net, 0) === games[k].net));
+  check('each game has its own figures', gamesByGame.find((g) => g.game === 'wheel')?.all.net === 10);
+
+  const all = await betsFor(ivy.id);
+  check('every bet is listed, newest first', all.total === 6 && all.bets.length === 6 && all.bets[0].id === made[0] && all.bets[5].id === made[5]);
+  check('one game at a time', (await betsFor(ivy.id, { game: 'wheel' })).bets.map((b) => b.id).join() === `${made[4]},${made[5]}`);
+  check('a made-up game or page is ignored', (await betsFor(ivy.id, { game: 'toString', page: 99 })).total === 6);
+  await write(
+    `INSERT INTO game_rounds (user_id, game, seed_pair_id, nonce, bet, multiplier, payout, outcome, idempotency_key, created_at)
+     SELECT user_id, game, seed_pair_id, 1000 + n, 20, 0, 0, '{}'::jsonb, 'bulk-' || n, created_at - interval '500 days'
+       FROM game_rounds, generate_series(1, 50) n WHERE id = $1`, [made[0]]);
+  const pagesSeen = await Promise.all([1, 2, 3].map((page) => betsFor(ivy.id, { page })));
+  check('56 bets fill three pages with no repeats',
+    pagesSeen[0].pages === 3 && new Set(pagesSeen.flatMap((p) => p.bets.map((b) => b.id))).size === 56);
+}
+
 section('admin figures');
 
 const flow = await coins.coinFlow(new Date(Date.now() - 7 * 86_400_000));

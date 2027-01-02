@@ -2,19 +2,16 @@ import Link from 'next/link';
 import { currentStream } from '@/lib/store/stream';
 import { currentPeriod, potOf, prizeForRank } from '@/lib/store/periods';
 import { fetchRazedLeaderboard, toBoardRows } from '@/lib/razed';
-import { publishedBigWins, publishedClips } from '@/lib/store/clips';
 import { coinFlow } from '@/lib/store/coins';
 import { listTiers, nextTier, progressTo } from '@/lib/store/milestones';
 import { wagerStateFor } from '@/lib/store/wager';
 import { currentUser } from '@/lib/player';
 import { razed, socials, portraitUrl, aboutCopy, discordInvite } from '@/lib/mock';
 import { coins, money } from '@/lib/format';
-import { ClipCard } from '@/components/site/ClipCard';
-import { FameRail } from '@/components/site/FameRail';
 import { StreamHero } from '@/components/site/StreamHero';
 import { CopyCode } from '@/components/ui/CopyCode';
 
-/** Live status, the board and the clip strip all move, so nothing is cached. */
+/** Live status and the board both move, so nothing is cached. */
 export const dynamic = 'force-dynamic';
 
 /** Each platform's own colour behind its mark, the one place they appear. */
@@ -33,13 +30,9 @@ const PLATFORM_TILES: Record<string, { tile: string; icon: string }> = {
 export default async function HomePage() {
   const user = await currentUser();
 
-  const [stream, period, clips, wins, flow, tiers, wager] = await Promise.all([
+  const [stream, period, flow, tiers, wager] = await Promise.all([
     currentStream(),
     currentPeriod('monthly'),
-    publishedClips(4),
-    // Enough to fill the rail and keep it moving; the whole wall is a click
-    // away on /community.
-    publishedBigWins(12),
     coinFlow(new Date(0)),
     listTiers(),
     wagerStateFor(user?.id ?? null),
@@ -182,7 +175,7 @@ export default async function HomePage() {
         </section>
 
         {/* ------------------------------------------------------------ */}
-        {/* Four figures, all of them real                                */}
+        {/* Three figures, all of them real                                */}
         {/* ------------------------------------------------------------ */}
         <section className="h-stats">
           <div className="h-stat">
@@ -199,13 +192,6 @@ export default async function HomePage() {
             <div className="l">Coins earned by chat</div>
             <div className="v">{coins(flow.minted)}</div>
             <div className="m">All time</div>
-          </div>
-          <div className="h-stat">
-            <div className="l">Clips published</div>
-            <div className="v">{clips.length ? coins(clips.length) : '—'}</div>
-            <div className="m">
-              <Link href="/community">Clips &amp; wall of fame →</Link>
-            </div>
           </div>
         </section>
       </div>
@@ -256,53 +242,6 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
-
-      {/* -------------------------------------------------------------- */}
-      {/* Wall of fame                                                    */}
-      {/* -------------------------------------------------------------- */}
-      {/* Above the recent clips on purpose: the big wins are the best thing
-          on the site and used to be reachable only from a tab on /community,
-          which is two clicks past the page most people ever see. */}
-      {wins.length > 0 ? (
-        <>
-          <section className="wrap h-sec">
-            <div className="sec-head">
-              <div>
-                <span className="eyebrow">Wall of fame</span>
-                <h2>Biggest wins</h2>
-              </div>
-              <Link className="btn ghost" href="/community?view=fame">
-                See the wall →
-              </Link>
-            </div>
-          </section>
-          <div className="h-fame">
-            <FameRail wins={wins} />
-          </div>
-        </>
-      ) : null}
-
-      {/* -------------------------------------------------------------- */}
-      {/* Clips                                                           */}
-      {/* -------------------------------------------------------------- */}
-      {clips.length > 0 ? (
-        <section className="wrap h-sec">
-          <div className="sec-head">
-            <div>
-              <span className="eyebrow">Latest</span>
-              <h2>Recent clips</h2>
-            </div>
-            <Link className="btn ghost" href="/community">
-              See all →
-            </Link>
-          </div>
-          <div className="clips">
-            {clips.map((clip) => (
-              <ClipCard clip={clip} key={clip.id} />
-            ))}
-          </div>
-        </section>
-      ) : null}
 
       {/* -------------------------------------------------------------- */}
       {/* Who is Matty                                                    */}

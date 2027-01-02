@@ -8,7 +8,7 @@
     "start": "next start -p ${PORT:-3000}",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "check:rtp": "node scripts/check-rtp.mjs .",
+    "check:rtp": "node --import tsx scripts/check-rtp.mjs .",
     "db:smoke": "node --env-file-if-exists=.env.local --import tsx --conditions=react-server scripts/db-smoke.mts",
     "xmas:renumber": "node --env-file-if-exists=.env.local --import tsx --conditions=react-server scripts/xmas-renumber-by-date.mts",
     "xmas:smoke": "node --env-file-if-exists=.env.local --import tsx --conditions=react-server scripts/xmas-raffle-smoke.mts",

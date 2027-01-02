@@ -3,10 +3,13 @@ import { allGameLimits, disabledGames, gamesAreKilled } from '@/lib/store/settin
 import { LIMITS } from '@/lib/games';
 import { gameConfigs } from '@/lib/mock';
 import { coins } from '@/lib/format';
+import { MARBLES_COMMAND_USERS, MARBLES_PRIZE } from '@/lib/marbles-command';
+import { botRedirectUrl, connectedBot, kickAppConfigured } from '@/lib/store/kick-bot';
+import { KickChat } from '@/components/admin/KickChat';
 import { GameSwitch, KillSwitch } from '@/components/admin/GameSwitches';
 import { staffRole } from '@/lib/admin-gate';
 
-export const metadata = { title: 'Coin settings' };
+export const metadata = { title: 'Games and settings' };
 export const dynamic = 'force-dynamic';
 
 /**
@@ -18,7 +21,20 @@ export const dynamic = 'force-dynamic';
  * ledger is append-only and rewriting it would destroy the one record that can
  * answer "where did my coins go".
  */
-export default async function AdminSettingsPage() {
+const KICK_RESULT: Record<string, { text: string; colour: string }> = {
+  connected: { text: 'Kick account connected.', colour: 'var(--green)' },
+  cancelled: { text: 'Kick was not connected: the request was cancelled or expired.', colour: 'var(--warn)' },
+  failed: {
+    text: 'Kick refused the connection. Check the redirect address and permissions below.',
+    colour: 'var(--red)',
+  },
+};
+
+export default async function AdminSettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ kick?: string }>;
+}) {
   // The layout's sign-in screen hides this page but would not stop its data being sent.
   if ((await staffRole()) !== 'owner') return null;
   const live = gameConfigs.filter((g) => !g.comingSoon);
@@ -27,11 +43,13 @@ export default async function AdminSettingsPage() {
     return { minBet: config?.minBet ?? LIMITS.minBet, maxBet: config?.maxBet ?? LIMITS.maxBet };
   };
 
-  const [killed, disabled, limits, stored] = await Promise.all([
+  const kickResult = KICK_RESULT[(await searchParams).kick ?? ''];
+  const [killed, disabled, limits, stored, bot] = await Promise.all([
     gamesAreKilled(),
     disabledGames(),
     allGameLimits(defaultsFor, live.map((g) => g.slug)),
     rows<{ key: string; value: unknown }>('SELECT key, value FROM settings ORDER BY key'),
+    connectedBot(),
   ]);
 
   return (
@@ -39,7 +57,7 @@ export default async function AdminSettingsPage() {
       <div className="sec-head">
         <div>
           <span className="eyebrow">Owner only</span>
-          <h1>Coin settings</h1>
+          <h1>Games and settings</h1>
           <div className="sh-sub">
             Changing these affects future awards only — nothing already in the ledger moves.
           </div>
@@ -85,6 +103,26 @@ export default async function AdminSettingsPage() {
           normally — voiding something a player has already staked into would be the worse of the
           two failures.
         </p>
+      </div>
+
+      <div className="card" id="kick" style={{ marginTop: 14 }}>
+        <h2 style={{ fontSize: 15, marginBottom: 4 }}>Kick chat</h2>
+        <p className="small muted" style={{ marginBottom: 14 }}>
+          When {MARBLES_COMMAND_USERS.join(' or ')} types <b>!marbles @username</b>, that person gets{' '}
+          {coins(MARBLES_PRIZE)} MC. If they have no account here, the connected Kick account tells
+          them in chat how to sign up. Any Kick account will do, including a separate bot account.
+        </p>
+        {kickResult ? (
+          <p role="status" style={{ color: kickResult.colour, marginBottom: 10 }}>{kickResult.text}</p>
+        ) : null}
+        <KickChat account={bot} ready={kickAppConfigured()} />
+        {bot ? null : (
+          <p className="small muted" style={{ marginTop: 10 }}>
+            Before connecting, open the app on Kick&rsquo;s developer page, allow it to write to
+            chat (chat:write) and read the user (user:read), and add this redirect address:{' '}
+            <b style={{ overflowWrap: 'anywhere' }}>{botRedirectUrl()}</b>
+          </p>
+        )}
       </div>
 
       <div className="card" style={{ marginTop: 14 }}>

@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { coins } from '@/lib/format';
+import { LIMITS } from '@/lib/games';
 import { HELPLINE, MIN_AGE } from '@/lib/legal';
 import { Bullets, LegalPage, Section, ToConfirm } from '@/components/site/LegalPage';
 import { Card } from '@/components/ui/surfaces';
@@ -79,8 +81,8 @@ export default function ResponsiblePage() {
               plain numbers, no encouragement. This cannot be switched off entirely.
             </>,
             <>
-              <span className="text-ink">Per-round limits.</span> A round is 10–100 MC and can pay at
-              most 20,000 MC.
+              <span className="text-ink">Per-round limits.</span> A round is {LIMITS.minBet}–{LIMITS.maxBet} MC
+              and can pay at most {coins(LIMITS.maxWinPerRound)} MC.
             </>,
             <>
               <span className="text-ink">No autoplay.</span> Every round is a deliberate action.

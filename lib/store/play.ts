@@ -2,7 +2,7 @@ import 'server-only';
 import type { PoolClient } from 'pg';
 import { one, rows, tx } from '@/lib/db';
 import { generateServerSeed, hashServerSeed } from '@/lib/fairness';
-import { LIMITS } from '@/lib/games';
+import { GAME_NAMES, LIMITS } from '@/lib/games';
 import { limitsFor } from './settings';
 import { maskUsername } from '@/lib/format';
 import { InsufficientCoins, apply, balanceOf } from './coins';
@@ -81,7 +81,7 @@ function toRound(row: RoundRow): Round {
  * player would have two live commitments — which is a fairness bug, not a
  * cosmetic one.
  */
-async function livePair(client: PoolClient, userId: number, lock: boolean): Promise<PairRow> {
+export async function livePair(client: PoolClient, userId: number, lock: boolean): Promise<PairRow> {
   const select = `SELECT id::text, server_seed, server_seed_hash, client_seed, nonce
                     FROM seed_pairs
                    WHERE user_id = $1 AND revealed_at IS NULL${lock ? ' FOR UPDATE' : ''}`;
@@ -252,8 +252,8 @@ export async function playRound(input: {
   }
 }
 
-function label(game: GameSlug): string {
-  return game.charAt(0).toUpperCase() + game.slice(1);
+export function label(game: GameSlug): string {
+  return GAME_NAMES[game];
 }
 
 async function snapshot(
@@ -367,6 +367,24 @@ export async function rotateSeed(userId: number, clientSeed?: string) {
   return tx(async (client) => {
     const pair = await livePair(client, userId, true);
 
+    // Revealing the seed under a round that is still being played would show
+    // the player every card or trap left in it. Rounds are opened under this
+    // same lock, so one cannot slip in between the check and the reveal.
+    const { rows: open } = await client.query(
+      `SELECT 1 FROM blackjack_rounds WHERE user_id = $1 AND settled_at IS NULL
+       UNION ALL
+       SELECT 1 FROM step_rounds WHERE user_id = $1 AND settled_at IS NULL
+       LIMIT 1`,
+      [userId],
+    );
+    if (open.length > 0) {
+      return {
+        ok: false as const,
+        error: 'round-open',
+        detail: 'Finish your open round first. Changing the seed now would reveal how it ends.',
+      };
+    }
+
     await client.query('UPDATE seed_pairs SET revealed_at = now() WHERE id = $1', [pair.id]);
 
     const serverSeed = generateServerSeed();
@@ -379,6 +397,7 @@ export async function rotateSeed(userId: number, clientSeed?: string) {
     );
 
     return {
+      ok: true as const,
       serverSeedHash: next[0].server_seed_hash,
       clientSeed: next[0].client_seed,
       nonce: next[0].nonce,

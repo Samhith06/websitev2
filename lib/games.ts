@@ -14,6 +14,19 @@
  * advertised edge.
  */
 import paytableData from '@/data/keno-paytables.json';
+import type { GameSlug } from './types';
+
+/** What each game is called on screen. */
+export const GAME_NAMES: Record<GameSlug, string> = {
+  mines: 'Mines',
+  chicken: 'Chicken Run',
+  dice: 'Dice',
+  limbo: 'Limbo',
+  wheel: 'Wheel',
+  keno: 'Keno',
+  blackjack: 'Blackjack',
+  baccarat: 'Baccarat',
+};
 
 export const RTP = 0.99;
 
@@ -21,8 +34,13 @@ export const RTP = 0.99;
 /* Limits — Master Plan §9                                                    */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Wins round down to whole coins, and the smaller the stake the more that
+ * costs: 50/50 on dice returns 95% at 10 and 97.5% at 20. Staff can set their
+ * own limits per game in admin settings, which win over these.
+ */
 export const LIMITS = {
-  minBet: 10,
+  minBet: 20,
   maxBet: 100,
   maxWinPerRound: 20_000,
 };
@@ -124,6 +142,14 @@ export function diceWins(roll: number, target: number, direction: 'over' | 'unde
 export const LIMBO_MIN_TARGET = 1.01;
 export const LIMBO_MAX_TARGET = 1_000_000;
 
+/**
+ * What a target pays: cut to two decimals. The nudge is for targets such as
+ * 1.15, which a computer holds as a hair less and would otherwise pay as 1.14.
+ */
+export function limboMultiplier(target: number): number {
+  return Math.floor(target * 100 + 1e-6) / 100;
+}
+
 /** The chance of clearing a target, as a percentage. */
 export function limboChance(target: number): number {
   return (RTP / target) * 100;
@@ -134,15 +160,27 @@ export function limboChance(target: number): number {
 /* -------------------------------------------------------------------------- */
 
 /**
+ * What a stake pays in whole coins, always rounded down. Every game pays
+ * through this. Rounding to the nearest coin handed back more than 100% on
+ * some small bets: 10 at 1.05× paid 11, which is 103.7% on average.
+ *
+ * Multipliers have five decimals at most, so the sum is done on whole numbers
+ * and 100 at 1.15× is exactly 115 rather than a hair under.
+ */
+export function wholeCoins(stake: number, multiplier: number): number {
+  return Math.floor((stake * Math.round(multiplier * 100_000)) / 100_000);
+}
+
+/**
  * A top-tier multiplier above 200× only pays in full below the maximum bet —
  * the paytable says so, and the server enforces it here.
  */
 export function capPayout(bet: number, multiplier: number): number {
-  return Math.min(Math.round(bet * multiplier), LIMITS.maxWinPerRound);
+  return Math.min(wholeCoins(bet, multiplier), LIMITS.maxWinPerRound);
 }
 
 export function payoutIsCapped(bet: number, multiplier: number): boolean {
-  return Math.round(bet * multiplier) > LIMITS.maxWinPerRound;
+  return wholeCoins(bet, multiplier) > LIMITS.maxWinPerRound;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -210,4 +248,68 @@ export function wheelTopPayout(risk: WheelRisk): number {
 export function wheelHitChance(risk: WheelRisk): number {
   const segments = WHEELS[risk];
   return segments.filter((m) => m > 0).length / segments.length;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Mines and Chicken Run                                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Both games are the same bet: some tiles out of a fixed number are traps, and
+ * every safe one you take raises what you can walk away with.
+ *
+ * Mines hides 1 to 24 mines under 25 tiles, which is Stake's table exactly.
+ * Chicken Run is Stake's Chicken: 1, 3, 5 or 10 cars across 20 lanes. Stake
+ * pays that one at 98%; here it is held at the 99% every game advertises, so
+ * each multiplier sits about 1% above theirs.
+ */
+export const STEP_GAMES = ['mines', 'chicken'] as const;
+export type StepGame = (typeof STEP_GAMES)[number];
+
+export const STEP_TILES: Record<StepGame, number> = { mines: 25, chicken: 20 };
+
+export const MINES_MIN = 1;
+export const MINES_MAX = 24;
+
+export const CHICKEN_LEVELS = ['easy', 'medium', 'hard', 'expert'] as const;
+export type ChickenLevel = (typeof CHICKEN_LEVELS)[number];
+
+export const CHICKEN_LABELS: Record<ChickenLevel, string> = {
+  easy: 'Easy',
+  medium: 'Medium',
+  hard: 'Hard',
+  expert: 'Expert',
+};
+
+export const CHICKEN_CARS: Record<ChickenLevel, number> = { easy: 1, medium: 3, hard: 5, expert: 10 };
+
+export function chickenLevel(traps: number): ChickenLevel {
+  return CHICKEN_LEVELS.find((level) => CHICKEN_CARS[level] === traps) ?? 'easy';
+}
+
+export function validTraps(game: StepGame, traps: number): boolean {
+  if (!Number.isInteger(traps)) return false;
+  return game === 'mines'
+    ? traps >= MINES_MIN && traps <= MINES_MAX
+    : Object.values(CHICKEN_CARS).includes(traps);
+}
+
+/** How many safe tiles there are, which is as far as a round can go. */
+export function maxSteps(game: StepGame, traps: number): number {
+  return STEP_TILES[game] - traps;
+}
+
+/** The chance of getting `steps` tiles in without touching a trap. */
+export function survivalChance(game: StepGame, traps: number, steps: number): number {
+  let chance = 1;
+  for (let i = 0; i < steps; i++) {
+    chance *= (STEP_TILES[game] - traps - i) / (STEP_TILES[game] - i);
+  }
+  return chance;
+}
+
+/** What `steps` safe tiles pay, to two decimals. */
+export function stepMultiplier(game: StepGame, traps: number, steps: number): number {
+  if (steps === 0) return 1;
+  return Math.round((RTP / survivalChance(game, traps, steps)) * 100) / 100;
 }

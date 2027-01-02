@@ -19,8 +19,10 @@ export const dynamic = 'force-dynamic';
  *
  * The store layer for this has existed since the first migration — parsing,
  * pinning, publishing, the big-win validation — with no screen attached to it,
- * so the home carousel and the wall of fame could only be filled by writing
- * SQL by hand. This is the screen.
+ * so it could only be filled by writing SQL by hand. This is the screen.
+ *
+ * The public pages that showed these came off the site. The records are kept,
+ * and this is where staff can still see and tidy them.
  *
  * Drafts are listed above published ones on purpose. A draft is a job someone
  * has started and not finished, and burying it under thirty published clips is
@@ -81,7 +83,7 @@ export default async function AdminClipsPage({
             Nothing appears on the public site until it is published. {pins} of {MAX_PINS} pins
             used — pinned clips lead the carousel. A Kick clip that will not play needs
             &ldquo;Refresh clip data&rdquo;: its stream URL comes from Kick and cannot be guessed.
-          </div>
+           <b>Clips are not shown on the site at the moment.</b></div>
         </div>
         <RefreshClipsButton />
       </div>
@@ -106,7 +108,7 @@ export default async function AdminClipsPage({
         empty={
           narrowed
             ? 'No published clips match that filter.'
-            : 'Nothing is published yet, so the carousel and the wall of fame are empty.'
+            : 'Nothing is published.'
         }
         clips={published}
         canDelete={isOwner}

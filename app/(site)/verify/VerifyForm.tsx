@@ -6,8 +6,12 @@ import { cn } from '@/lib/cn';
 import { Button, Input } from '@/components/ui/controls';
 import { Card } from '@/components/ui/surfaces';
 import { Label, Num } from '@/components/ui/typography';
+import { CHICKEN_CARS, CHICKEN_LABELS, CHICKEN_LEVELS, GAME_NAMES } from '@/lib/games';
+import type { VerifiableGame } from '@/lib/fairness';
 
-type Game = 'keno' | 'dice' | 'limbo' | 'wheel' | 'baccarat';
+const GAMES: VerifiableGame[] = ['mines', 'chicken', 'dice', 'limbo', 'wheel', 'keno', 'baccarat'];
+
+type Game = VerifiableGame;
 
 type Response = {
   ok: true;
@@ -28,12 +32,14 @@ type Response = {
 export function VerifyForm({
   initial,
 }: {
-  initial: { game?: string; serverSeed?: string; clientSeed?: string; nonce?: string };
+  initial: { game?: string; serverSeed?: string; clientSeed?: string; nonce?: string; traps?: string };
 }) {
-  const [game, setGame] = useState<Game>((initial.game as Game) || 'keno');
+  const [game, setGame] = useState<Game>(GAMES.find((g) => g === initial.game) ?? 'mines');
   const [serverSeed, setServerSeed] = useState(initial.serverSeed ?? '');
   const [clientSeed, setClientSeed] = useState(initial.clientSeed ?? '');
   const [nonce, setNonce] = useState(initial.nonce ?? '0');
+  const [mines, setMines] = useState(initial.game === 'mines' && initial.traps ? initial.traps : '3');
+  const [cars, setCars] = useState(initial.game === 'chicken' && initial.traps ? initial.traps : '1');
   const [result, setResult] = useState<Response | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -49,6 +55,7 @@ export function VerifyForm({
           serverSeed: serverSeed.trim(),
           clientSeed,
           nonce: Number(nonce),
+          traps: game === 'mines' ? Number(mines) : game === 'chicken' ? Number(cars) : undefined,
         }),
       });
       setResult(await response.json());
@@ -74,8 +81,8 @@ export function VerifyForm({
                 several requests, so recomputing one needs the moves as well as
                 the seeds, and this form takes three values. Baccarat takes no
                 decisions at all, so its whole coup is checkable here. */}
-            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
-              {(['keno', 'dice', 'limbo', 'wheel', 'baccarat'] as const).map((g) => (
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {GAMES.map((g) => (
                 <button
                   key={g}
                   type="button"
@@ -88,11 +95,30 @@ export function VerifyForm({
                       : 'border-line bg-surface-2 text-muted hover:border-line-2',
                   )}
                 >
-                  {g}
+                  {GAME_NAMES[g]}
                 </button>
               ))}
             </div>
           </div>
+
+          {game === 'mines' ? (
+            <div>
+              <Label className="mb-1.5">Mines in the round</Label>
+              <Input aria-label="Mines in the round" type="number" min="1" max="24" value={mines} onChange={(e) => setMines(e.target.value)} />
+            </div>
+          ) : null}
+          {game === 'chicken' ? (
+            <div>
+              <Label className="mb-1.5">Difficulty</Label>
+              <select className="inp" aria-label="Difficulty" value={cars} onChange={(e) => setCars(e.target.value)}>
+                {CHICKEN_LEVELS.map((level) => (
+                  <option key={level} value={CHICKEN_CARS[level]}>
+                    {CHICKEN_LABELS[level]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
 
           <div>
             <Label className="mb-1.5">Server seed (revealed)</Label>

@@ -1,0 +1,151 @@
+/* ---------------------------------------------------------------------------
+   The staff area. Loaded by the admin layout only, and everything is under
+   `.staff`, so the shared pieces it restyles are untouched on the public site.
+
+   It uses the games' surfaces: solid panels on a darker ground, rounded, with
+   no outlines. Gold is money, green and red are profit and loss, and amber is
+   work waiting for somebody.
+--------------------------------------------------------------------------- */
+
+.staff {
+  --panel: #171b26;
+  --panel-2: #1f2534;
+  --panel-3: #2a3144;
+  --edge: #2a3144;
+  --edge-2: #3c465f;
+  --edge-hot: #5d6a8a;
+  --muted: #aab3c8;
+  --muted-2: #8d97ae;
+  --rule: 1px solid #2a3144;
+  --rule-soft: 1px solid #2a3144;
+  display: grid;
+  grid-template-columns: 228px minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+}
+
+/* Dense figures need a plain ground, so the roulette backdrop sits this area out. */
+.sitemain:has(.staff) { background: #0b0d13; }
+
+/* ---- sidebar ---- */
+
+.st-side {
+  position: sticky;
+  top: 84px;
+  max-height: calc(100vh - 104px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #2a3144 transparent;
+  padding: 14px 10px;
+  border-radius: 16px;
+  background: var(--panel);
+}
+.st-who { padding: 2px 12px 12px; line-height: 1.35; }
+.st-who b { display: block; font-size: 16px; overflow-wrap: anywhere; }
+.st-who span { font-size: 13px; color: var(--muted); }
+.st-who .sync { display: flex; margin-top: 8px; color: var(--green); font-size: 13px; }
+.st-who .sync.stale { color: var(--warn); }
+
+.admnav { display: grid; gap: 1px; }
+.admnav h2 { margin: 14px 12px 5px; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--muted-2); }
+.admnav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  color: #d5dbe8;
+  font-size: 14px;
+  font-weight: 600;
+}
+.admnav a:hover { background: var(--panel-2); color: #fff; }
+.admnav a.on { background: #1f8bff; color: #04101f; }
+.admnav .ct { min-width: 22px; padding: 2px 7px; border-radius: 99px; background: var(--warn); color: #2b1b00; font-size: 12px; font-weight: 800; text-align: center; }
+
+/* ---- shared pieces, restated ---- */
+
+.staff .sec-head { margin-bottom: 20px; }
+.staff .sec-head :is(h1, h2) { font-size: 34px; letter-spacing: -0.02em; text-transform: none; }
+.staff .eyebrow { font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.staff a.eyebrow:hover { color: #fff; }
+
+.staff :is(.card, .idcard, .kpi, .sbox, .qrow) { border: 0; border-radius: 14px; background: var(--panel); }
+.staff .card { padding: 20px; }
+.staff :is(.card, .idcard) :is(.sbox, .emptyq) { background: #10141d; }
+.staff :is(.card, .idcard) h3 { font-size: 17px !important; }
+
+.staff .kpis { gap: 12px; }
+.staff .kpi { padding: 16px 18px; }
+.staff :is(.kpi .kl, .sbox .sl) { font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.staff .kpi .kv { font-size: 28px; font-weight: 800; }
+.staff .kpi .kd { font-size: 13px; color: var(--muted); }
+.staff .sbox .sv { font-weight: 700; }
+
+.staff .qrow { padding: 16px 18px; }
+.staff .qrow:hover { background: var(--panel-2); }
+.staff .qrow .qm { font-size: 16px; }
+.staff .qrow .qd { font-size: 13px; }
+.staff .emptyq { border: 0; border-radius: 14px; background: var(--panel); }
+
+.staff .tw { border: 0; border-radius: 14px; background: var(--panel); }
+.staff .card .tw { background: #10141d; }
+.staff .tw th { padding-block: 13px; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); border-bottom: 1px solid var(--edge); }
+.staff .tw td { border-bottom-color: #222838; }
+.staff .tw tbody tr:hover { background: var(--panel-2); }
+
+.staff :is(.btn, .inp, .tag, .tabs a, .tabs button, select, textarea) { border-radius: 9px; }
+.staff .tabs a { padding: 11px 16px; border-radius: 0; font-size: 15px; }
+.staff .tag { border-radius: 99px; letter-spacing: 0; text-transform: none; }
+.staff .btn { letter-spacing: 0; }
+.staff :is(.inp, select, textarea) { background: #0b0e15; border-color: var(--edge); }
+.staff .linkrow { border-color: #222838; }
+.staff .idcard .big { border-radius: 50%; overflow: hidden; }
+
+/* ---- what a player has won and lost ---- */
+
+.pl { margin-bottom: 18px; padding: 24px; border-radius: 16px; background: var(--panel); }
+.pl > h3 { margin: 26px 0 10px; font-size: 17px; }
+.pl-spans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.pl-spans > div { padding: 16px 18px; border-radius: 12px; background: #10141d; }
+.pl-spans dt { font-size: 14px; color: var(--muted); }
+.pl-spans dd { margin: 4px 0 0; font-size: 32px; font-weight: 800; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.pl-spans dd small { font-size: 16px; letter-spacing: 0; }
+.pl-spans dd.pl-sub { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.pl-note { margin: 10px 2px 0; font-size: 13px; color: var(--muted); }
+.pl-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.pl-pick a { padding: 8px 13px; border-radius: 99px; background: var(--panel-2); color: #d5dbe8; font-size: 14px; font-weight: 600; }
+.pl-pick a:hover { background: var(--panel-3); color: #fff; }
+.pl-pick [aria-current] { background: #1f8bff; color: #04101f; }
+.pl-bets small::first-letter { text-transform: uppercase; }
+.pl-bets small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+.pl-pager { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 14px; color: var(--muted); }
+.pl .up { color: #3ddc97; }
+.pl .down { color: #ff7d95; }
+.pl-facts { display: flex; flex-wrap: wrap; gap: 14px 32px; margin: 0; }
+.pl-facts dt { font-size: 13px; color: var(--muted); }
+.pl-facts dd { margin: 2px 0 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.staff .pl .tw { background: #10141d; }
+.staff .pl :is(th, td):not(:first-child) { text-align: right; }
+.pl td { font-variant-numeric: tabular-nums; }
+.pl td b { font-size: 15px; }
+.pl-open { margin-top: 14px; color: var(--warn); font-size: 14px; }
+.staff :is(td, .sv).up { color: #3ddc97; }
+.staff :is(td, .sv).down { color: #ff7d95; }
+
+@media (max-width: 1000px) {
+  .staff { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .st-side { position: static; max-height: none; overflow: visible; padding: 12px; }
+  .st-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 0 4px 10px; }
+  .st-who .sync { margin: 0; }
+  .admnav { display: flex; overflow-x: auto; gap: 4px; padding-bottom: 6px; }
+  .admnav h2 { display: none; }
+  .admnav a { white-space: nowrap; background: var(--panel-2); }
+}
+@media (max-width: 600px) {
+  .pl { padding: 16px; }
+  .pl-spans { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pl-spans > div { padding: 12px 14px; }
+  .pl-spans dd { font-size: 25px; }
+  .staff .sec-head :is(h1, h2) { font-size: 28px; }
+}

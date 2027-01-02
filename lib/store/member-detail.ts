@@ -1,5 +1,7 @@
 import 'server-only';
 import { one, rows } from '@/lib/db';
+import { CHAT_TIMEZONE } from '@/lib/chat-score';
+import { GAME_NAMES } from '@/lib/games';
 import { TICK_MINUTES } from './presence';
 
 /**
@@ -123,122 +125,144 @@ async function coinTotals(userId: number): Promise<CoinKindTotal[]> {
 /* Games                                                                      */
 /* -------------------------------------------------------------------------- */
 
+/** Bets in one stretch of time. Net is the player's: minus is the house ahead. */
+export type GameProfit = { rounds: number; staked: number; net: number };
+
 export type GameTotals = {
-  rounds: number;
-  wagered: number;
-  returned: number;
-  /** Returned minus wagered — negative is the house ahead, which is normal. */
-  net: number;
-  biggestBet: number;
+  today: GameProfit;
+  /** From Monday. */
+  week: GameProfit;
+  month: GameProfit;
+  all: GameProfit;
   biggestWin: number;
-  bestMultiplier: number;
-  firstAt: string | null;
-  lastAt: string | null;
 };
 
 export type GameBreakdown = GameTotals & { game: string };
 
-type TotalsRow = Record<string, string | Date | null>;
+const SPANS = ['today', 'week', 'month', 'all'] as const;
 
-function shapeTotals(r: TotalsRow | null): GameTotals {
-  const wagered = Number(r?.wagered ?? 0);
-  const returned = Number(r?.returned ?? 0);
-  return {
-    rounds: Number(r?.rounds ?? 0),
-    wagered,
-    returned,
-    net: returned - wagered,
-    biggestBet: Number(r?.biggest_bet ?? 0),
-    biggestWin: Number(r?.biggest_win ?? 0),
-    bestMultiplier: Number(r?.best_multiplier ?? 0),
-    firstAt: r?.first_at instanceof Date ? r.first_at.toISOString() : null,
-    lastAt: r?.last_at instanceof Date ? r.last_at.toISOString() : null,
-  };
-}
+/** When the current day, week or month began, on stream time like the chat board. */
+const startOf = (unit: 'day' | 'week' | 'month') =>
+  `date_trunc('${unit}', now() AT TIME ZONE '${CHAT_TIMEZONE}') AT TIME ZONE '${CHAT_TIMEZONE}'`;
 
+const spanSql = (span: (typeof SPANS)[number], since?: string) => {
+  const only = since ? ` FILTER (WHERE created_at >= ${since})` : '';
+  return `COUNT(*)${only}::text                       AS ${span}_rounds,
+          COALESCE(SUM(bet)${only}, 0)::text          AS ${span}_staked,
+          COALESCE(SUM(payout - bet)${only}, 0)::text AS ${span}_net`;
+};
+
+/** Every bet counts on the day it ended, which is when its row is written. */
 async function gameTotals(
   userId: number,
 ): Promise<{ overall: GameTotals; byGame: GameBreakdown[] }> {
-  const [totals, perGame] = await Promise.all([
-    one<TotalsRow>(
-      `SELECT COUNT(*)::text                     AS rounds,
-              COALESCE(SUM(bet), 0)::text        AS wagered,
-              COALESCE(SUM(payout), 0)::text     AS returned,
-              COALESCE(MAX(bet), 0)::text        AS biggest_bet,
-              COALESCE(MAX(payout), 0)::text     AS biggest_win,
-              COALESCE(MAX(multiplier), 0)::text AS best_multiplier,
-              MIN(created_at)                    AS first_at,
-              MAX(created_at)                    AS last_at
-         FROM game_rounds
-        WHERE user_id = $1`,
-      [userId],
-    ),
-    rows<TotalsRow>(
-      `SELECT game,
-              COUNT(*)::text                     AS rounds,
-              COALESCE(SUM(bet), 0)::text        AS wagered,
-              COALESCE(SUM(payout), 0)::text     AS returned,
-              COALESCE(MAX(bet), 0)::text        AS biggest_bet,
-              COALESCE(MAX(payout), 0)::text     AS biggest_win,
-              COALESCE(MAX(multiplier), 0)::text AS best_multiplier,
-              MIN(created_at)                    AS first_at,
-              MAX(created_at)                    AS last_at
-         FROM game_rounds
-        WHERE user_id = $1
-        GROUP BY game
-        ORDER BY SUM(bet) DESC`,
-      [userId],
-    ),
-  ]);
+  const found = await rows<Record<string, string>>(
+    `SELECT game,
+            ${spanSql('today', startOf('day'))},
+            ${spanSql('week', startOf('week'))},
+            ${spanSql('month', startOf('month'))},
+            ${spanSql('all')},
+            MAX(payout)::text AS biggest_win
+       FROM game_rounds
+      WHERE user_id = $1
+      GROUP BY game
+      ORDER BY SUM(bet) DESC`,
+    [userId],
+  );
 
+  const nothing = (): GameProfit => ({ rounds: 0, staked: 0, net: 0 });
+  const overall: GameTotals = {
+    today: nothing(), week: nothing(), month: nothing(), all: nothing(), biggestWin: 0,
+  };
+  const byGame = found.map((row) => {
+    const totals = { game: row.game, biggestWin: Number(row.biggest_win) } as GameBreakdown;
+    for (const span of SPANS) {
+      const part: GameProfit = {
+        rounds: Number(row[`${span}_rounds`]),
+        staked: Number(row[`${span}_staked`]),
+        net: Number(row[`${span}_net`]),
+      };
+      totals[span] = part;
+      overall[span].rounds += part.rounds;
+      overall[span].staked += part.staked;
+      overall[span].net += part.net;
+    }
+    overall.biggestWin = Math.max(overall.biggestWin, totals.biggestWin);
+    return totals;
+  });
+  return { overall, byGame };
+}
+
+export type Bet = {
+  id: string;
+  game: string;
+  bet: number;
+  /** The game's own figure, before the payout was rounded down. */
+  multiplier: number;
+  payout: number;
+  nonce: number;
+  outcome: unknown;
+  createdAt: string;
+};
+
+export type BetPage = {
+  bets: Bet[];
+  /** The one game being shown, or null for all of them. */
+  game: string | null;
+  page: number;
+  pages: number;
+  total: number;
+};
+
+const BETS_PER_PAGE = 25;
+
+/** Every bet they ever made, newest first, a page at a time. */
+export async function betsFor(
+  userId: number,
+  ask: { game?: string; page?: number } = {},
+): Promise<BetPage> {
+  const game = ask.game && Object.hasOwn(GAME_NAMES, ask.game) ? ask.game : null;
+  const count = await one<{ total: string }>(
+    `SELECT COUNT(*)::text AS total FROM game_rounds
+      WHERE user_id = $1 AND ($2::text IS NULL OR game = $2)`,
+    [userId, game],
+  );
+  const total = Number(count?.total ?? 0);
+  const pages = Math.max(1, Math.ceil(total / BETS_PER_PAGE));
+  const page = Math.min(pages, Math.max(1, Math.floor(ask.page || 1)));
+
+  const found = await rows<Omit<Bet, 'createdAt'> & { created_at: Date }>(
+    `SELECT id::text, game, bet, multiplier::float8 AS multiplier, payout, nonce, outcome, created_at
+       FROM game_rounds
+      WHERE user_id = $1 AND ($2::text IS NULL OR game = $2)
+      ORDER BY created_at DESC, id DESC
+      LIMIT $3 OFFSET $4`,
+    [userId, game, BETS_PER_PAGE, (page - 1) * BETS_PER_PAGE],
+  );
   return {
-    overall: shapeTotals(totals),
-    byGame: perGame.map((r) => ({ game: String(r.game), ...shapeTotals(r) })),
+    bets: found.map(({ created_at, ...bet }) => ({ ...bet, createdAt: created_at.toISOString() })),
+    game, page, pages, total,
   };
 }
 
 /**
- * Blackjack lives in its own table because a hand spans several requests, so it
- * is absent from `game_rounds` and would vanish silently from a "total wagered"
- * that only read the one table.
+ * Rounds with coins staked and no result yet.
+ *
+ * Blackjack, Mines and Chicken Run span several requests. Each one is written
+ * to `game_rounds` when it ends, so until then its stake is missing from the
+ * totals above, and this is where it shows instead.
  */
-export type BlackjackTotals = {
-  rounds: number;
-  open: number;
-  staked: number;
-  returned: number;
-  net: number;
-  lastAt: string | null;
-};
+export type OpenRound = { game: string; staked: number };
 
-async function blackjackTotals(userId: number): Promise<BlackjackTotals> {
-  const row = await one<{
-    rounds: string;
-    open: string;
-    staked: string;
-    returned: string;
-    last_at: Date | null;
-  }>(
-    `SELECT COUNT(*)::text                                   AS rounds,
-            COUNT(*) FILTER (WHERE settled_at IS NULL)::text AS open,
-            COALESCE(SUM(staked), 0)::text                   AS staked,
-            COALESCE(SUM(returned), 0)::text                 AS returned,
-            MAX(created_at)                                  AS last_at
-       FROM blackjack_rounds
-      WHERE user_id = $1`,
+const openRounds = (userId: number) =>
+  rows<OpenRound>(
+    `SELECT 'blackjack' AS game, staked FROM blackjack_rounds
+      WHERE user_id = $1 AND settled_at IS NULL
+      UNION ALL
+     SELECT game, bet FROM step_rounds
+      WHERE user_id = $1 AND settled_at IS NULL`,
     [userId],
   );
-  const staked = Number(row?.staked ?? 0);
-  const returned = Number(row?.returned ?? 0);
-  return {
-    rounds: Number(row?.rounds ?? 0),
-    open: Number(row?.open ?? 0),
-    staked,
-    returned,
-    net: returned - staked,
-    lastAt: row?.last_at?.toISOString() ?? null,
-  };
-}
 
 /* -------------------------------------------------------------------------- */
 /* Raffles                                                                    */
@@ -387,7 +411,7 @@ export type MemberActivity = {
   coinTotals: CoinKindTotal[];
   games: GameTotals;
   gamesByGame: GameBreakdown[];
-  blackjack: BlackjackTotals;
+  openRounds: OpenRound[];
   raffles: RaffleEntryRow[];
   staffActions: StaffAction[];
   presence: PresenceNow;
@@ -401,11 +425,11 @@ export type MemberActivity = {
  * another's result, so there is nothing to serialise them for.
  */
 export async function memberActivity(userId: number): Promise<MemberActivity> {
-  const [watch, totals, games, blackjack, raffles, actions, presence] = await Promise.all([
+  const [watch, totals, games, open, raffles, actions, presence] = await Promise.all([
     watchStats(userId),
     coinTotals(userId),
     gameTotals(userId),
-    blackjackTotals(userId),
+    openRounds(userId),
     raffleEntries(userId),
     staffActions(userId),
     presenceNow(userId),
@@ -416,7 +440,7 @@ export async function memberActivity(userId: number): Promise<MemberActivity> {
     coinTotals: totals,
     games: games.overall,
     gamesByGame: games.byGame,
-    blackjack,
+    openRounds: open,
     raffles,
     staffActions: actions,
     presence,

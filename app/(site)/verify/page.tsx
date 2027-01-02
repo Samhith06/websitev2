@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default async function VerifyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ game?: string; seed?: string; clientSeed?: string; nonce?: string }>;
+  searchParams: Promise<{ game?: string; seed?: string; clientSeed?: string; nonce?: string; traps?: string }>;
 }) {
   const params = await searchParams;
 
@@ -52,6 +52,7 @@ export default async function VerifyPage({
             serverSeed: params.seed,
             clientSeed: params.clientSeed,
             nonce: params.nonce,
+            traps: params.traps,
           }}
         />
       </div>
@@ -103,13 +104,26 @@ export default async function VerifyPage({
                 than the payout: the seeds decide where the wheel stops, not what that slice is
                 worth.
               </li>
+              <li>
+                <Mono>Mines</Mono> — 24 floats shuffle the 25 tiles the same way, and the first few
+                are the mines, as many as you chose.
+              </li>
+              <li>
+                <Mono>Chicken Run</Mono> — 19 floats shuffle the 20 lanes, and the first 1, 3, 5 or
+                10 have a car, by difficulty.
+              </li>
+              <li>
+                <Mono>Baccarat</Mono> — the floats shuffle an eight-deck shoe, and the cards come off
+                the top in the order a dealer draws them.
+              </li>
             </ul>
           </Step>
 
           <p className="border-t border-line pt-5 text-[13.5px] leading-relaxed text-muted">
             The 0.99 in the limbo formula is the house edge, and it is the only place the edge
             enters the arithmetic for that game. Keno carries it in its paytables instead, and
-            dice carries it in the payout multiplier. It is 99% everywhere.
+            dice carries it in the payout multiplier. It is 99% everywhere, before wins
+            are rounded down to whole coins.
           </p>
         </div>
       </Card>

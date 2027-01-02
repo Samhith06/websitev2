@@ -7,6 +7,7 @@ import { pendingClaimCount } from '@/lib/store/milestones';
 import { pendingCount as pendingRedemptions } from '@/lib/store/shop';
 import { feedHealth } from '@/lib/store/razed-snapshots';
 import { relativeTime } from '@/lib/format';
+import '../../admin.css';
 import { AdminNav } from '@/components/admin/AdminNav';
 
 export const metadata: Metadata = {
@@ -21,8 +22,7 @@ export const dynamic = 'force-dynamic';
  * The staff area, inside the ordinary site chrome.
  *
  * The design keeps the site header above it rather than swapping in a separate
- * admin shell, so a mod is never unsure which site they are on — and the amber
- * staff bar makes it unmistakable that actions here are logged.
+ * admin shell, so a mod is never unsure which site they are on.
  *
  * Access is decided on the server on every request: signed in with Discord,
  * and that Discord id present in OWNER_DISCORD_IDS or MOD_DISCORD_IDS. No role
@@ -48,20 +48,6 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <>
-      <div className="staffbar">
-        <span className="sbt">◆ STAFF AREA</span>
-        <span className="small muted" style={{ flex: 1, minWidth: 200 }}>
-          Signed in as <b style={{ color: 'var(--text)' }}>{name}</b> · {role} · every action here
-          is written to the audit log
-        </span>
-        <span className={`sync ${health.stale ? 'stale' : ''}`}>
-          <i />
-          {health.lastSyncAt
-            ? `Razed synced ${relativeTime(health.lastSyncAt)}`
-            : 'Razed never synced'}
-        </span>
-      </div>
-
       {bypass ? (
         <div className="card" style={{ marginBottom: 16, borderColor: 'rgba(255,179,71,.35)' }}>
           <div className="small" style={{ color: 'var(--warn)' }}>
@@ -71,11 +57,23 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </div>
       ) : null}
 
-      <div className="adm">
-        <AdminNav
-          role={role}
-          pending={{ approvals: links + claims + redemptions, payouts: claims }}
-        />
+      <div className="staff">
+        <aside className="st-side">
+          <div className="st-who">
+            <b>{name}</b>
+            <span>Signed in as {role}. Everything you do here is logged.</span>
+            <span className={`sync ${health.stale ? 'stale' : ''}`}>
+              <i />
+              {health.lastSyncAt
+                ? `Razed synced ${relativeTime(health.lastSyncAt)}`
+                : 'Razed never synced'}
+            </span>
+          </div>
+          <AdminNav
+            role={role}
+            pending={{ approvals: links + claims + redemptions, payouts: claims }}
+          />
+        </aside>
         <div>{children}</div>
       </div>
     </>

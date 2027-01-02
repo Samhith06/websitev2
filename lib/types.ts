@@ -191,7 +191,7 @@ export type Casino = {
   offerDetail: string;
 };
 
-export type GameSlug = 'keno' | 'dice' | 'limbo' | 'wheel' | 'blackjack' | 'baccarat';
+export type GameSlug = 'keno' | 'dice' | 'limbo' | 'wheel' | 'blackjack' | 'baccarat' | 'mines' | 'chicken';
 
 export type GameConfig = {
   slug: GameSlug;

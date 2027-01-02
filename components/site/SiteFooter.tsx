@@ -43,7 +43,6 @@ export async function SiteFooter() {
             <div className="flinks">
               <Link href="/leaderboard">Razed leaderboard</Link>
               {chatStopped ? null : <Link href="/leaderboard/chat">Chat leaderboard</Link>}
-              <Link href="/hall-of-fame">Hall of Fame</Link>
               <Link href="/milestones">Milestones</Link>
               <Link href="/games">Games</Link>
               <Link href="/raffles">Raffles</Link>
@@ -56,7 +55,6 @@ export async function SiteFooter() {
               <Link href="/tournament">Slot tournament</Link>
               <Link href="/split-or-steal">Split or Steal</Link>
               <Link href="/slots">Slot catalog</Link>
-              <Link href="/community">Clips &amp; wall of fame</Link>
               <Link href="/verify">Verify a round</Link>
             </div>
           </div>

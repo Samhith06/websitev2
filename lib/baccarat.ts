@@ -23,6 +23,7 @@
  * every one of them from an exact enumeration of the shoe and fails on drift.
  */
 
+import { wholeCoins } from './games';
 import { freshShoe, type Card, type Rank } from './cards';
 
 export const BACCARAT_DECKS = 8;
@@ -293,7 +294,7 @@ export function settleCoup(spread: BaccaratSpread, coup: Coup): {
     const pushes = (bet === 'player' || bet === 'banker') && coup.outcome === 'tie';
     const result: BaccaratLine['result'] = won[bet] ? 'win' : pushes ? 'push' : 'lose';
     const back =
-      result === 'win' ? Math.round(staked * BACCARAT_PAYS[bet])
+      result === 'win' ? wholeCoins(staked, BACCARAT_PAYS[bet])
       : result === 'push' ? staked
       : 0;
 

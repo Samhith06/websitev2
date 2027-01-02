@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/player';
+import { gamesAvailable, settingsFor } from '@/lib/store/profile';
 import { gameIsPlayable } from '@/lib/store/settings';
 import { actBlackjack, currentBlackjack, openBlackjack } from '@/lib/store/blackjack';
 import type { Action, SeatBet } from '@/lib/blackjack';
@@ -40,7 +41,11 @@ export async function POST(request: Request) {
     return bad('Malformed body.');
   }
 
-  if (!(await gameIsPlayable('blackjack'))) {
+  // Only a new hand is refused. One already dealt can always be finished.
+  if (
+    body.op === 'deal' &&
+    (!(await gameIsPlayable('blackjack')) || !gamesAvailable(await settingsFor(gate.user.id)))
+  ) {
     return NextResponse.json(
       { ok: false, error: 'game-unavailable', detail: 'Blackjack is switched off right now. Nothing has been staked.' },
       { status: 503 },

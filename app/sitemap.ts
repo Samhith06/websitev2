@@ -8,15 +8,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const base = 'https://mattyspins.com';
   const now = new Date();
 
-  // The 2026 routes. The retired paths (/wins, /clips, /shop, /giveaways,
-  // /me, /giveaway-rules) redirect permanently and are deliberately absent —
+  // The 2026 routes. The retired paths (/wins, /clips, /community,
+  // /hall-of-fame, /shop, /giveaways, /me, /giveaway-rules) redirect and are deliberately absent —
   // listing a redirect in a sitemap only asks a crawler to follow it twice.
   const pages: Array<[string, MetadataRoute.Sitemap[number]['changeFrequency'], number]> = [
     ['', 'daily', 1],
     ['/leaderboard', 'hourly', 0.9],
-    ['/hall-of-fame', 'daily', 0.7],
     ['/milestones', 'daily', 0.8],
-    ['/community', 'daily', 0.8],
     ['/hunt', 'daily', 0.7],
     ['/bingo', 'daily', 0.6],
     ['/koth', 'daily', 0.6],
