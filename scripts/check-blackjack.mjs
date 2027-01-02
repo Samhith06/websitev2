@@ -259,7 +259,7 @@ for (let n = 0; n < ROUNDS; n += 1) {
     const t = handTotal(h.cards);
     if (pBJ && !h.split) {
       if (dealerBJ) back += h.bet;
-      else back += h.bet + Math.round(h.bet * 1.5);
+      else back += h.bet + Math.floor(h.bet * 1.5);
     } else if (t > 21) { /* lost */ }
     else if (dealerBJ) { /* lost */ }
     else if (dt > 21 || t > dt) back += h.bet * 2;

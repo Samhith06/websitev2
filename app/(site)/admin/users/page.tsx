@@ -10,6 +10,7 @@ import { roleFor } from '@/lib/admin';
 import { coins, dateShort, duration, money } from '@/lib/format';
 import { auth } from '@/auth';
 import { devBypass } from '@/lib/admin';
+import { signed, tone } from '@/components/admin/GamesHistory';
 import { AdjustBalance } from '@/components/admin/AdjustBalance';
 import { UserFilters } from '@/components/admin/UserFilters';
 import { staffRole } from '@/lib/admin-gate';
@@ -71,6 +72,17 @@ export default async function AdminUsersPage({
     ),
   ]);
 
+  // Only for the people on this page, so the list stays one quick read.
+  const profit = new Map(
+    (
+      await rows<{ user_id: string; net: string }>(
+        `SELECT user_id::text, SUM(payout - bet)::text AS net
+           FROM game_rounds WHERE user_id = ANY($1::bigint[]) GROUP BY user_id`,
+        [members.map((m) => m.id)],
+      )
+    ).map((r) => [r.user_id, Number(r.net)]),
+  );
+
   const razedByUser = new Map(links.map((l) => [l.user_id, l]));
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const narrowed = filter !== 'all' || watched !== 'any' || Boolean(q?.trim());
@@ -95,8 +107,7 @@ export default async function AdminUsersPage({
           </span>
           <h1>Users</h1>
           <div className="sh-sub">
-            Click a name for everything on that account — watch time, wager, coins, bets and every
-            staff action against it. Balance adjustments write a normal ledger row with your name on
+            Click a name for everything on that account, including profit and loss on each game. Balance adjustments write a normal ledger row with your name on
             it, so the total always equals the sum of the ledger.
           </div>
         </div>
@@ -118,6 +129,7 @@ export default async function AdminUsersPage({
                 <th>User</th>
                 <th>Role</th>
                 <th>Coins</th>
+                <th>Games P/L</th>
                 <th>Watched</th>
                 <th>Wagered</th>
                 <th>Kick</th>
@@ -157,6 +169,15 @@ export default async function AdminUsersPage({
                       </span>
                     </td>
                     <td className="g">{coins(member.balance)}</td>
+                    <td className={`n ${tone(profit.get(String(member.id)) ?? 0) ?? ''}`}>
+                      {profit.has(String(member.id)) ? (
+                        <Link href={`/admin/users/${member.id}?tab=games`}>
+                          {signed(profit.get(String(member.id))!)}
+                        </Link>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td className="n" style={{ color: 'var(--muted)' }}>
                       {member.watchMinutes > 0 ? duration(member.watchMinutes * 60) : '—'}
                     </td>

@@ -27,5 +27,6 @@ export async function POST(request: Request) {
   } catch {
     // Rotating without setting a new client seed is fine.
   }
-  return NextResponse.json(await rotateSeed(gate.user.id, clientSeed));
+  const result = await rotateSeed(gate.user.id, clientSeed);
+  return NextResponse.json(result, { status: result.ok ? 200 : 409 });
 }

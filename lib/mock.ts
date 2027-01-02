@@ -13,6 +13,7 @@
  * Dates are generated relative to load, so countdowns and the period clock
  * behave like the real thing while clicking through.
  */
+import { LIMITS } from './games';
 import type {
   LeaderboardRow,
   Casino,
@@ -243,6 +244,26 @@ export const pastGiveaways: Giveaway[] = [];
 
 export const gameConfigs: GameConfig[] = [
   {
+    slug: "mines",
+    name: "Mines",
+    description: "Find the gems, dodge the mines, and cash out whenever you like.",
+    enabled: true,
+    rtp: 0.99,
+    minBet: LIMITS.minBet,
+    maxBet: LIMITS.maxBet,
+    maxWin: LIMITS.maxWinPerRound,
+  },
+  {
+    slug: "chicken",
+    name: "Chicken Run",
+    description: "Cross one lane at a time. Every lane pays more, and any of them could have a car in it.",
+    enabled: true,
+    rtp: 0.99,
+    minBet: LIMITS.minBet,
+    maxBet: LIMITS.maxBet,
+    maxWin: LIMITS.maxWinPerRound,
+  },
+  {
     slug: "keno",
     name: "Keno",
     description:
@@ -250,9 +271,9 @@ export const gameConfigs: GameConfig[] = [
     imageUrl: "/brand/Keno.webp",
     enabled: true,
     rtp: 0.99,
-    minBet: 10,
-    maxBet: 100,
-    maxWin: 20_000,
+    minBet: LIMITS.minBet,
+    maxBet: LIMITS.maxBet,
+    maxWin: LIMITS.maxWinPerRound,
   },
   {
     slug: "dice",
@@ -262,9 +283,9 @@ export const gameConfigs: GameConfig[] = [
     imageUrl: "/brand/Dice.webp",
     enabled: true,
     rtp: 0.99,
-    minBet: 10,
-    maxBet: 100,
-    maxWin: 20_000,
+    minBet: LIMITS.minBet,
+    maxBet: LIMITS.maxBet,
+    maxWin: LIMITS.maxWinPerRound,
   },
   {
     slug: "limbo",
@@ -274,9 +295,9 @@ export const gameConfigs: GameConfig[] = [
     imageUrl: "/brand/Limbo.webp",
     enabled: true,
     rtp: 0.99,
-    minBet: 10,
-    maxBet: 100,
-    maxWin: 20_000,
+    minBet: LIMITS.minBet,
+    maxBet: LIMITS.maxBet,
+    maxWin: LIMITS.maxWinPerRound,
   },
   {
     slug: "wheel",
@@ -286,9 +307,9 @@ export const gameConfigs: GameConfig[] = [
     imageUrl: "/brand/Wheel.webp",
     enabled: true,
     rtp: 0.99,
-    minBet: 10,
-    maxBet: 100,
-    maxWin: 20_000,
+    minBet: LIMITS.minBet,
+    maxBet: LIMITS.maxBet,
+    maxWin: LIMITS.maxWinPerRound,
   },
   {
     slug: "blackjack",
@@ -298,9 +319,9 @@ export const gameConfigs: GameConfig[] = [
     imageUrl: "/brand/Blackjack.webp",
     enabled: true,
     rtp: 0.995,
-    minBet: 10,
-    maxBet: 100,
-    maxWin: 20_000,
+    minBet: LIMITS.minBet,
+    maxBet: LIMITS.maxBet,
+    maxWin: LIMITS.maxWinPerRound,
   },
   {
     slug: "baccarat",
@@ -309,9 +330,9 @@ export const gameConfigs: GameConfig[] = [
       "Punto banco, eight decks. Player, Banker, Tie and both pairs, every one of them at 99%.",
     enabled: true,
     rtp: 0.99,
-    minBet: 10,
-    maxBet: 100,
-    maxWin: 20_000,
+    minBet: LIMITS.minBet,
+    maxBet: LIMITS.maxBet,
+    maxWin: LIMITS.maxWinPerRound,
   },
 ];
 

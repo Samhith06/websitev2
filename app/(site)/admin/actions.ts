@@ -50,6 +50,7 @@ import {
   setClipPinned,
   setClipStatus,
 } from '@/lib/store/clips';
+import { connectedBot, disconnectBot } from '@/lib/store/kick-bot';
 import {
   PeriodError,
   createPeriod,
@@ -205,6 +206,27 @@ async function staff(required: AdminRole | 'any' = 'any'): Promise<Staff | null>
 }
 
 const DENIED: Outcome = { ok: false, error: 'You are not authorised to do that.' };
+
+/* -------------------------------------------------------------------------- */
+/* Kick chat                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** Forget the Kick account the site writes in chat as. Connecting is /api/kick/bot. */
+export async function disconnectKickChat(): Promise<Outcome> {
+  const who = await staff('owner');
+  if (!who) return DENIED;
+  const username = await connectedBot();
+  await disconnectBot();
+  await record_({
+    actor: who.name,
+    actorDiscordId: who.discordId,
+    action: 'kick.bot_disconnected',
+    target: username ?? undefined,
+    detail: {},
+  });
+  revalidatePath('/admin/settings');
+  return { ok: true, message: 'Disconnected.' };
+}
 
 /* -------------------------------------------------------------------------- */
 /* Razed links                                                                */
@@ -1167,7 +1189,7 @@ export async function removeShopItem(itemId: number, name: string): Promise<Outc
  * broken rather than the game being off.
  */
 /** The slugs a limit may be set for — checked so a posted slug cannot invent one. */
-const GAME_SLUGS: GameSlug[] = ['keno', 'dice', 'limbo', 'wheel', 'blackjack', 'baccarat'];
+const GAME_SLUGS: GameSlug[] = ['keno', 'dice', 'limbo', 'wheel', 'blackjack', 'baccarat', 'mines', 'chicken'];
 
 /**
  * A ceiling on the ceiling.
@@ -1389,7 +1411,6 @@ export async function addClip(formData: FormData): Promise<Outcome> {
     });
 
     revalidatePath('/admin/clips');
-    revalidatePath('/community');
     revalidatePath('/');
     return {
       ok: true,
@@ -1425,7 +1446,6 @@ export async function refreshClips(): Promise<Outcome> {
   }
 
   revalidatePath('/admin/clips');
-  revalidatePath('/community');
   revalidatePath('/');
 
   const failed = report.failed.length
@@ -1453,7 +1473,6 @@ export async function publishClip(id: string, publish: boolean): Promise<Outcome
   });
 
   revalidatePath('/admin/clips');
-  revalidatePath('/community');
   revalidatePath('/');
   return { ok: true, message: publish ? 'Published.' : 'Back to draft.' };
 }
@@ -1479,7 +1498,6 @@ export async function markClipMaxWin(id: string, maxWin: boolean): Promise<Outco
   });
 
   revalidatePath('/admin/clips');
-  revalidatePath('/community');
   revalidatePath('/');
   return { ok: true, message: maxWin ? 'Marked as a max win.' : 'Max win mark removed.' };
 }
@@ -1503,7 +1521,6 @@ export async function pinClip(id: string, pinned: boolean): Promise<Outcome> {
   });
 
   revalidatePath('/admin/clips');
-  revalidatePath('/community');
   revalidatePath('/');
   return { ok: true, message: pinned ? 'Pinned.' : 'Unpinned.' };
 }
@@ -1523,7 +1540,6 @@ export async function removeClip(id: string, title: string): Promise<Outcome> {
   });
 
   revalidatePath('/admin/clips');
-  revalidatePath('/community');
   revalidatePath('/');
   return { ok: true, message: `Deleted "${title}".` };
 }
@@ -2089,7 +2105,6 @@ export async function importHuntPictures(): Promise<Outcome> {
   });
   revalidatePath('/admin/slots');
   revalidatePath('/slots');
-  revalidatePath('/hall-of-fame');
   return {
     ok: true,
     message: `Read ${coins(hunts)} hunts: ${coins(filled)} pictures filled in, ${coins(added)} new slots added. ${coins(missing)} slots still have no picture.`,
@@ -2140,7 +2155,6 @@ export async function updateSlotImage(slotId: number, imageUrl: string): Promise
   });
   revalidatePath('/admin/slots');
   revalidatePath('/slots');
-  revalidatePath('/hall-of-fame');
   return { ok: true, message: `Picture saved for ${name}.` };
 }
 

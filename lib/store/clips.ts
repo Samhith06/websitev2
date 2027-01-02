@@ -169,14 +169,6 @@ export async function listClips(options: {
   return found.map(toClip);
 }
 
-export async function publishedClips(limit = 24): Promise<Clip[]> {
-  return listClips({ kind: 'clip', status: 'published', limit });
-}
-
-export async function publishedBigWins(limit = 24): Promise<Clip[]> {
-  return listClips({ kind: 'big_win', status: 'published', limit });
-}
-
 export async function clipById(id: string): Promise<Clip | null> {
   const row = await one<ClipRow>(`${SELECT_WITH_PLAYS} WHERE c.id = $1`, [id]);
   return row ? toClip(row) : null;
@@ -368,29 +360,6 @@ export async function setClipPinned(id: string, pinned: boolean): Promise<void> 
  * Only a big win can carry it: the tag sits beside the multiplier on the wall
  * of fame, and a plain clip has neither.
  */
-/**
- * One play of one clip.
- *
- * Counts nothing but the play: no viewer, no session, no address. Repeat plays
- * are filtered in the browser rather than here, because telling them apart on
- * the server would mean keeping a record of who watched what, and the question
- * being asked is only how many times.
- *
- * A clip that is not published — or not a clip at all — inserts nothing and
- * comes back zero, so the endpoint needs no separate existence check and an
- * invented id cannot create a row.
- */
-export async function recordClipPlay(id: string): Promise<number> {
-  const updated = await write<{ plays: number }>(
-    `INSERT INTO clip_plays (clip_id, plays, last_play_at)
-     SELECT id, 1, now() FROM clips WHERE id = $1 AND status = 'published'
-     ON CONFLICT (clip_id) DO UPDATE
-       SET plays = clip_plays.plays + 1, last_play_at = now()
-     RETURNING plays`,
-    [id],
-  );
-  return updated[0]?.plays ?? 0;
-}
 
 export async function setClipMaxWin(id: string, maxWin: boolean): Promise<void> {
   await write(

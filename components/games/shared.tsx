@@ -1,41 +1,49 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { ChevronDown, RotateCw } from 'lucide-react';
-import { cn } from '@/lib/cn';
+import { Info, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 import { coins } from '@/lib/format';
-import { LIMITS } from '@/lib/games';
-import { Button, Input } from '@/components/ui/controls';
-import { Card } from '@/components/ui/surfaces';
-import { Label, Num } from '@/components/ui/typography';
-import { CoinMark } from '@/components/ui/marks';
-import { CopyButton } from '@/components/ui/CopyButton';
+import { CHICKEN_LABELS, GAME_NAMES, LIMITS, chickenLevel } from '@/lib/games';
 import { isRed, type Card as PlayingCardValue } from '@/lib/cards';
 import type { GameSlug } from '@/lib/types';
 
 /* -------------------------------------------------------------------------- */
-/* The session hook                                                           */
+/* The session                                                                */
 /* -------------------------------------------------------------------------- */
 
-export type GameState = {
+export type Limits = { minBet: number; maxBet: number };
+
+export type GameRound = {
+  id: string;
+  game: GameSlug;
+  bet: number;
+  multiplier: number;
+  payout: number;
+  nonce: number;
+  clientSeed?: string;
+  outcome: unknown;
+  createdAt: string;
+};
+
+export type Seeds = {
   serverSeedHash: string;
   clientSeed: string;
   nonce: number;
   previousServerSeed?: string;
   previousServerSeedHash?: string;
+};
+
+export type GameState = Seeds & {
   balance: number;
   wageredToday: number;
   netToday: number;
-  rounds: Array<{
-    id: string; game: GameSlug; bet: number; multiplier: number; payout: number;
-    nonce: number; outcome: unknown; createdAt: string;
-  }>;
+  rounds: GameRound[];
 };
 
 export type PlayResult = {
   // The round's own id, so a caller animating the result can say which
-  // settled round it is still holding back from the history panel.
+  // settled round it is still holding back from the history.
   id: string;
   multiplier: number;
   payout: number;
@@ -44,44 +52,71 @@ export type PlayResult = {
   outcome: Record<string, unknown>;
 };
 
+/**
+ * Retire the current seed pair and show the old one.
+ *
+ * The server refuses while a hand or a board is open, because the old seed
+ * would give away how it ends.
+ */
+async function rotateSeed(
+  clientSeed?: string,
+): Promise<{ ok: true; seeds: Seeds } | { ok: false; detail: string }> {
+  try {
+    const response = await fetch('/api/games/seed', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientSeed }),
+    });
+    const data = await response.json();
+    if (!data.ok) return { ok: false, detail: data.detail ?? 'The seed could not be changed.' };
+    return {
+      ok: true,
+      seeds: {
+        serverSeedHash: data.serverSeedHash,
+        clientSeed: data.clientSeed,
+        nonce: data.nonce,
+        previousServerSeed: data.revealedServerSeed,
+        previousServerSeedHash: data.revealedServerSeedHash,
+      },
+    };
+  } catch {
+    return { ok: false, detail: 'Could not reach the server. Your seed has not changed.' };
+  }
+}
+
 export function useGame(game: GameSlug) {
   const [state, setState] = useState<GameState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
-  const [result, setResult] = useState<PlayResult | null>(null);
   const keyRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    fetch('/api/games/seed')
-      .then(async (r) => {
-        // The endpoints are authenticated, so this is the ordinary path for
-        // anyone not signed in — not an error to apologise for.
-        if (r.status === 401) {
-          setSignedOut(true);
-          return null;
-        }
-        return r.json();
-      })
-      .then((data) => { if (data) setState(data); })
-      .catch(() => setError('Could not reach the server. Nothing has been staked.'));
+  const reload = useCallback(async () => {
+    try {
+      const response = await fetch('/api/games/seed');
+      // The endpoints need an account, so this is the ordinary path for
+      // anyone not signed in rather than an error.
+      if (response.status === 401) return setSignedOut(true);
+      setState(await response.json());
+    } catch {
+      setError('Could not reach the server. Nothing has been staked.');
+    }
   }, []);
 
+  useEffect(() => void reload(), [reload]);
+
   /**
-   * One idempotency key per intended round, generated before the request and
+   * One idempotency key per intended round, made before the request and
    * cleared only once the round settles. A repeated tap while a round is in
    * flight reuses it, so the server returns the same round rather than opening
    * a second one.
    */
   const play = useCallback(
-    async (payload: Record<string, unknown> & { bet: number }) => {
+    async (payload: Record<string, unknown> & { bet: number }): Promise<PlayResult | null> => {
       if (busy) return null;
       setBusy(true);
       setError(null);
-
-      if (!keyRef.current) {
-        keyRef.current = `${game}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      }
+      keyRef.current ??= newKey(game);
 
       try {
         const response = await fetch('/api/games/play', {
@@ -90,38 +125,29 @@ export function useGame(game: GameSlug) {
           body: JSON.stringify({ ...payload, game, idempotencyKey: keyRef.current }),
         });
         const data = await response.json();
+        keyRef.current = null;
 
         if (!data.ok) {
           if (data.error === 'not-signed-in') setSignedOut(true);
           setError(messageFor(data));
-          keyRef.current = null;
           return null;
         }
 
-        setState((prev) => (prev ? {
-          ...prev,
-          balance: data.balance,
-          wageredToday: data.wageredToday,
-          netToday: data.netToday,
-          nonce: data.nextNonce,
-          rounds: [data.round, ...prev.rounds].slice(0, 20),
-        } : prev));
-
-        const settled: PlayResult = {
-          id: data.round.id,
-          multiplier: data.round.multiplier,
-          payout: data.round.payout,
-          bet: data.round.bet,
-          nonce: data.round.nonce,
-          outcome: data.round.outcome,
-        };
-        setResult(settled);
-        keyRef.current = null;
-        return settled;
+        setState((prev) =>
+          prev && {
+            ...prev,
+            balance: data.balance,
+            wageredToday: data.wageredToday,
+            netToday: data.netToday,
+            nonce: data.nextNonce,
+            rounds: [data.round, ...prev.rounds].slice(0, 20),
+          },
+        );
+        return data.round;
       } catch {
-        // The bet is returned and the round is void — stated plainly (§39).
-        setError('The round could not be completed. Your bet was not taken.');
-        keyRef.current = null;
+        // The key is kept: if the bet did land, pressing again returns that
+        // round instead of staking a second one.
+        setError('The connection dropped. Press the button again to see how the round went.');
         return null;
       } finally {
         setBusy(false);
@@ -130,369 +156,431 @@ export function useGame(game: GameSlug) {
     [busy, game],
   );
 
-  /**
-   * Rotate the seed pair, optionally setting a new client seed.
-   *
-   * The argument is checked rather than trusted: wiring this straight to an
-   * onClick hands it React's synthetic event, and JSON.stringify on that throws
-   * on the event's circular reference to the DOM — which fails silently and
-   * makes the button look dead. Ignoring anything that is not a string means
-   * the mistake cannot come back.
-   */
-  const rotate = useCallback(async (nextClientSeed?: unknown) => {
-    const clientSeed = typeof nextClientSeed === 'string' ? nextClientSeed : undefined;
-    const response = await fetch('/api/games/seed', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ clientSeed }),
-    });
-    const data = await response.json();
-    setState((prev) => (prev ? {
-      ...prev,
-      serverSeedHash: data.serverSeedHash,
-      clientSeed: data.clientSeed,
-      nonce: data.nonce,
-      previousServerSeed: data.revealedServerSeed,
-      previousServerSeedHash: data.revealedServerSeedHash,
-    } : prev));
+  const rotate = useCallback(async (clientSeed?: string): Promise<string | null> => {
+    const result = await rotateSeed(clientSeed);
+    if (!result.ok) return result.detail;
+    setState((prev) => prev && { ...prev, ...result.seeds });
+    return null;
   }, []);
 
-  return { state, busy, error, signedOut, result, play, rotate, setResult };
+  return { state, setState, reload, busy, error, setError, signedOut, setSignedOut, play, rotate };
 }
 
-function messageFor(data: { error: string; limit?: number; shortfall?: number; remaining?: number; detail?: string }) {
+export const newKey = (game: GameSlug) =>
+  `${game}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+export function messageFor(data: { error: string; limit?: number; shortfall?: number; detail?: string }) {
   switch (data.error) {
     case 'not-signed-in':
-      return 'Sign in with Discord to play — coins belong to an account.';
+      return 'Sign in with Discord to play. Coins belong to an account.';
     case 'insufficient-coins':
-      return `Not enough coins — you are ${coins(data.shortfall ?? 0)} MC short.`;
+      return data.shortfall
+        ? `Not enough coins. You are ${coins(data.shortfall)} MC short.`
+        : 'Not enough coins for that bet.';
     case 'bet-below-minimum':
-      return `Minimum bet is ${coins(data.limit ?? 0)} MC.`;
+      return data.limit ? `Minimum bet is ${coins(data.limit)} MC.` : data.detail!;
     case 'bet-above-maximum':
-      return `Maximum bet is ${coins(data.limit ?? 0)} MC.`;
+      return data.limit ? `Maximum bet is ${coins(data.limit)} MC.` : data.detail!;
     default:
       return data.detail ?? 'That round could not be played.';
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/* Bet rail                                                                   */
-/* -------------------------------------------------------------------------- */
-
-/**
- * The same rail on all four games (UI Spec §35). The amount is always in the
- * button label so nobody misclicks a bet size.
- */
-export function BetRail({
-  bet,
-  setBet,
-  state,
-  busy,
-  onPlay,
-  disabled,
-  disabledReason,
-  children,
-  skipAnimation,
-  setSkipAnimation,
-  limits = LIMITS,
-}: {
-  bet: number;
-  setBet: (n: number) => void;
-  state: GameState | null;
-  busy: boolean;
-  onPlay: () => void;
-  disabled?: boolean;
-  disabledReason?: string;
-  children?: React.ReactNode;
-  skipAnimation?: boolean;
-  setSkipAnimation?: (v: boolean) => void;
-  /**
-   * This game's limits, which the admin can change per game. Defaulted to the
-   * shipped figures so a caller that has not been given them still renders a
-   * usable rail — the server is what actually enforces this, and it re-reads
-   * the limits every round.
-   */
-  limits?: { minBet: number; maxBet: number };
-}) {
-  const balance = state?.balance ?? 0;
-  const clamp = (n: number) => clampTo(n, limits);
-  const short = Boolean(state) && bet > balance;
-  const blocked = disabled || short || busy || !state;
-
-  // The unloaded case comes first: before the session arrives we know nothing
-  // about the balance, and guessing reads as a refusal to someone who has done
-  // nothing wrong.
-  const label =
-    !state ? 'Loading…'
-    : short ? `Not enough coins — ${coins(bet - balance)} short`
-    : disabled ? (disabledReason ?? 'Not ready')
-    : busy ? 'Playing…'
-    : `Play for ${coins(bet)} MC`;
-
-  return (
-    <div className="space-y-4">
-      <Card>
-        <div className="space-y-4 p-5">
-          <div>
-            <Label className="mb-1.5">Bet amount</Label>
-            <div className="flex gap-1.5">
-              <Input
-                type="number"
-                min={limits.minBet}
-                max={limits.maxBet}
-                value={bet}
-                onChange={(e) => setBet(clamp(Number(e.target.value)))}
-                className="flex-1"
-              />
-              <RailButton onClick={() => setBet(clamp(Math.floor(bet / 2)))}>½</RailButton>
-              <RailButton onClick={() => setBet(clamp(bet * 2))}>2×</RailButton>
-              <RailButton onClick={() => setBet(clamp(Math.min(limits.maxBet, balance)))}>Max</RailButton>
-            </div>
-            <p className="mt-1.5 font-mono text-[11px] text-faint">
-              {limits.minBet}–{limits.maxBet} MC per round · max win {coins(LIMITS.maxWinPerRound)} MC
-            </p>
-          </div>
-
-          {children}
-
-          <Button full size="lg" onClick={onPlay} disabled={blocked} className="h-[52px]">
-            {label}
-          </Button>
-
-          {setSkipAnimation ? (
-            <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-muted">
-              <input
-                type="checkbox"
-                checked={skipAnimation}
-                onChange={(e) => setSkipAnimation(e.target.checked)}
-                className="size-4 accent-[#2B8FFF]"
-              />
-              Skip the animation
-            </label>
-          ) : null}
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-function RailButton({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="h-10 shrink-0 rounded-[3px] border border-line-2 bg-surface-2 px-3 font-mono text-[12px] text-ink-2 transition-colors duration-150 hover:border-brand hover:text-brand"
-    >
-      {children}
-    </button>
-  );
-}
-
-function clampTo(n: number, limits: { minBet: number; maxBet: number }) {
-  if (!Number.isFinite(n)) return limits.minBet;
-  return Math.max(limits.minBet, Math.min(limits.maxBet, Math.floor(n)));
-}
+/** Anyone who has asked their system to stop moving things gets the answer at once. */
+export const prefersStill = () =>
+  typeof window !== 'undefined' &&
+  Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
 /* -------------------------------------------------------------------------- */
-/* Result panel                                                               */
+/* The frame every game sits in                                               */
 /* -------------------------------------------------------------------------- */
 
-/**
- * Wins and losses use the same panel. A loss is stated plainly and never
- * dressed up with a consolation animation (§34).
- */
-export function ResultPanel({
-  label,
-  payout,
-  bet,
-  multiplier,
-  won,
-  className,
-}: {
-  label: string;
-  payout: number;
-  bet: number;
-  multiplier: number;
-  won: boolean;
-  className?: string;
-}) {
-  return (
-    <Card tone={won ? 'gold' : 'default'} className={className}>
-      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-        <div>
-          <Label className={won ? 'mb-2 text-gold/70' : 'mb-2'}>{label}</Label>
-          <span className="flex items-baseline gap-3">
-            <Num tone={won ? 'gold' : 'muted'} className="text-[30px] font-medium leading-none lg:text-[34px]">
-              {won ? `+${coins(payout)}` : '0'}
-            </Num>
-            {won ? <CoinMark size={18} /> : null}
-          </span>
-        </div>
-        <Num tone="muted" className="text-[13px]">
-          {multiplier > 0 ? `${multiplier.toFixed(2)}× on ${coins(bet)}` : `0× on ${coins(bet)}`}
-        </Num>
-      </div>
-    </Card>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Fairness drawer                                                            */
-/* -------------------------------------------------------------------------- */
-
-/** Spans the full width below every game (§34). */
-export function FairnessDrawer({
-  state,
+export function GameFrame({
   game,
-  onRotate,
+  rail,
+  children,
+  rounds,
+  state,
+  rotate,
+  muted,
+  onToggleSound,
+  rules,
 }: {
-  state: GameState | null;
   game: GameSlug;
-  onRotate: (clientSeed?: string) => Promise<void>;
+  /** The controls, on the left. On a phone they drop under the stage. */
+  rail: ReactNode;
+  /** The stage. */
+  children: ReactNode;
+  /** Settled rounds the player has already seen land. Null while loading. */
+  rounds: GameRound[] | null;
+  state: Seeds | null;
+  rotate: (clientSeed?: string) => Promise<string | null>;
+  muted: boolean;
+  onToggleSound: () => void;
+  /** The card tables' payouts and house rules, behind a button. */
+  rules?: ReactNode;
+}) {
+  const [open, setOpen] = useState<'rules' | 'fair' | null>(null);
+  const toggle = (panel: 'rules' | 'fair') => setOpen((now) => (now === panel ? null : panel));
+  const recent = (rounds ?? []).filter((round) => round.game === game).slice(0, 6);
+  return (
+    <>
+      <div className="g-frame">
+        <div className="g-rail">{rail}</div>
+        <div className={`g-stage on-${game}`}>
+          <div className="g-recent" aria-label="Your last rounds">
+            {recent.map((round) => (
+              <span key={round.id} className={round.payout > round.bet ? 'up' : undefined}>
+                {round.multiplier.toFixed(2)}×
+              </span>
+            ))}
+          </div>
+          {children}
+        </div>
+      </div>
+      <div className="g-foot">
+        <button type="button" onClick={onToggleSound} aria-pressed={!muted}>
+          {muted ? <VolumeX size={17} aria-hidden /> : <Volume2 size={17} aria-hidden />}
+          {muted ? 'Sound off' : 'Sound on'}
+        </button>
+        <span>99% RTP. Wins round down to whole coins, up to {coins(LIMITS.maxWinPerRound)} MC.</span>
+        {rules ? (
+          <button type="button" onClick={() => toggle('rules')} aria-expanded={open === 'rules'}>
+            <Info size={17} aria-hidden />
+            Payouts and rules
+          </button>
+        ) : null}
+        <button type="button" onClick={() => toggle('fair')} aria-expanded={open === 'fair'}>
+          <ShieldCheck size={17} aria-hidden />
+          Provably fair
+        </button>
+      </div>
+      {open === 'rules' ? <section className="g-rules">{rules}</section> : null}
+      {open === 'fair' && state ? <FairPanel game={game} state={state} rotate={rotate} /> : null}
+      <History rounds={rounds} />
+    </>
+  );
+}
+
+/**
+ * The hash is shown before a round is played, and rotating reveals the seed
+ * behind it. Without the reveal this panel would be decoration.
+ */
+function FairPanel({
+  game,
+  state,
+  rotate,
+}: {
+  game: GameSlug;
+  state: Seeds;
+  rotate: (clientSeed?: string) => Promise<string | null>;
 }) {
   const [clientSeed, setClientSeed] = useState('');
-  const [open, setOpen] = useState(false);
-
-  if (!state) return null;
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
   return (
-    <Card className="mt-6">
-      <div className="grid gap-px bg-line md:grid-cols-3 [&>div]:bg-surface">
-        <SeedCell label="Server seed hash" value={state.serverSeedHash} truncate />
-        <SeedCell label="Client seed" value={state.clientSeed} truncate />
-        <div className="min-w-0 px-5 py-4">
-          <Label className="mb-1.5">Nonce</Label>
-          <Num className="text-[15px]">{state.nonce}</Num>
-        </div>
+    <section className="g-fair" aria-label="Provably fair">
+      <p>
+        The hash below locks in the server seed before you play. Change the seed and the old one is
+        revealed, so you can recompute every round you played on it.
+      </p>
+      <div className="g-seeds">
+        <SeedValue label="Server seed (hashed)" value={state.serverSeedHash} />
+        <SeedValue label="Client seed" value={state.clientSeed} />
+        <SeedValue label="Next round number (nonce)" value={String(state.nonce)} />
+        {state.previousServerSeed ? (
+          <SeedValue label="Previous server seed, revealed" value={state.previousServerSeed} />
+        ) : null}
       </div>
-
-      <div className="flex flex-wrap items-center gap-2.5 border-t border-line px-5 py-4">
-        <Button variant="outline" size="sm" onClick={() => setOpen((v) => !v)}>
-          <RotateCw size={14} />
-          Rotate seed
-        </Button>
-        <Link
-          href={`/verify?game=${game}&clientSeed=${encodeURIComponent(state.clientSeed)}&nonce=${Math.max(0, state.nonce - 1)}`}
-          className="inline-flex h-8 items-center rounded-[3px] border border-line-2 px-3 text-[12.5px] text-ink-2 transition-colors duration-150 hover:border-brand hover:text-brand"
-        >
-          Verify a round
-        </Link>
-        <p className="ml-auto max-w-lg text-[12.5px] leading-relaxed text-muted">
-          The hash above commits the server to a seed it cannot change afterwards. Rotate it and the
-          old seed is revealed, so every round you played on it can be recomputed by anyone.
+      <form
+        className="g-rotate"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setBusy(true);
+          setProblem(await rotate(clientSeed.trim() || undefined));
+          setClientSeed('');
+          setBusy(false);
+        }}
+      >
+        <label>
+          New client seed (optional)
+          <input
+            value={clientSeed}
+            maxLength={64}
+            placeholder="Leave empty to keep yours"
+            onChange={(event) => setClientSeed(event.target.value)}
+          />
+        </label>
+        <button type="submit" className="g-btn quiet" disabled={busy}>
+          {busy ? 'Changing…' : 'Change seed and reveal the old one'}
+        </button>
+        <Link href={`/verify?game=${game}`}>Verify a round</Link>
+      </form>
+      {problem ? (
+        <p className="g-error" role="alert">
+          {problem}
         </p>
-      </div>
-
-      {open ? (
-        <div className="space-y-4 border-t border-line px-5 py-5">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="w-full max-w-xs">
-              <Label className="mb-1.5">New client seed (optional)</Label>
-              <Input
-                value={clientSeed}
-                onChange={(e) => setClientSeed(e.target.value)}
-                placeholder={state.clientSeed}
-              />
-            </div>
-            <Button
-              onClick={async () => {
-                await onRotate(clientSeed || undefined);
-                setClientSeed('');
-              }}
-            >
-              Rotate now
-            </Button>
-          </div>
-          <p className="max-w-2xl text-[12.5px] leading-relaxed text-muted">
-            Rotating resets the nonce to zero on the new pair. Your old rounds stay verifiable
-            forever against the revealed seed.
-          </p>
-        </div>
       ) : null}
-
-      {state.previousServerSeed ? (
-        <div className="border-t border-line px-5 py-4">
-          <button
-            type="button"
-            className="flex w-full items-center justify-between gap-3"
-            onClick={() => setOpen((v) => v)}
-          >
-            <Label className="text-gold">Previous server seed — revealed</Label>
-            <ChevronDown size={14} className="text-muted" aria-hidden />
-          </button>
-          <div className="mt-2 flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate rounded-[3px] border border-gold-line bg-gold-bg px-3 py-2 font-mono text-[12px] text-gold">
-              {state.previousServerSeed}
-            </code>
-            <CopyButton value={state.previousServerSeed} compact />
-          </div>
-        </div>
-      ) : null}
-    </Card>
+    </section>
   );
 }
 
-function SeedCell({ label, value, truncate }: { label: string; value: string; truncate?: boolean }) {
+function SeedValue({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
   return (
-    /* `min-w-0` is load-bearing: a grid item defaults to min-width:auto, so
-       without it the cell refuses to shrink below the 64-character seed hash
-       and pushes the whole page into a horizontal scroll on a phone. */
-    <div className="min-w-0 px-5 py-4">
-      <Label className="mb-1.5">{label}</Label>
-      <div className="flex items-center gap-2">
-        <code className={cn('min-w-0 flex-1 font-mono text-[12px] text-ink-2', truncate && 'truncate')}>
-          {value}
-        </code>
-        <CopyButton value={value} compact label="" />
-      </div>
+    <div className="g-seed">
+      <span>{label}</span>
+      <code>{value}</code>
+      <button
+        type="button"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          } catch {
+            /* the value is on screen and selectable */
+          }
+        }}
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
     </div>
   );
 }
 
-/** A round that failed: the bet is returned, and it is said plainly (§39). */
-export function ErrorLine({ children }: { children: React.ReactNode }) {
+/** Settled rounds only. One still being animated is filtered out by the caller. */
+function History({ rounds }: { rounds: GameRound[] | null }) {
   return (
-    <div className="mt-4 rounded-[3px] border border-danger-line bg-danger-bg px-4 py-3 text-[13.5px] text-danger">
-      {children}
-    </div>
+    <section className="g-history">
+      <h2>Your bets</h2>
+      {!rounds || rounds.length === 0 ? (
+        <p>{rounds ? 'Your rounds will show up here once you play.' : 'Loading your rounds…'}</p>
+      ) : (
+        <div className="g-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Game</th>
+                <th scope="col">Bet</th>
+                <th scope="col">Multiplier</th>
+                <th scope="col">Profit</th>
+                <th scope="col">
+                  <span className="sr-only">Verify</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rounds.slice(0, 10).map((round) => {
+                const net = round.payout - round.bet;
+                return (
+                  <tr key={round.id}>
+                    <th scope="row">
+                      {GAME_NAMES[round.game]}
+                      {detailOf(round)}
+                    </th>
+                    <td>{coins(round.bet)}</td>
+                    <td>{round.multiplier.toFixed(2)}×</td>
+                    <td className={net > 0 ? 'up' : net < 0 ? 'down' : undefined}>
+                      {net > 0 ? '+' : net < 0 ? '−' : ''}
+                      {coins(Math.abs(net))}
+                    </td>
+                    <td>{verifyLink(round)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
+}
+
+const trapsIn = (round: GameRound) =>
+  (round.outcome as { traps?: unknown[] } | null)?.traps?.length ?? 0;
+
+function detailOf(round: GameRound) {
+  if (round.game === 'mines') return <small>{trapsIn(round)} mines</small>;
+  if (round.game === 'chicken') return <small>{CHICKEN_LABELS[chickenLevel(trapsIn(round))]}</small>;
+  return null;
+}
+
+/** Blackjack needs the moves as well as the seeds, so the verifier cannot take it. */
+function verifyLink(round: GameRound) {
+  if (round.game === 'blackjack') return null;
+  const query = new URLSearchParams({ game: round.game, nonce: String(round.nonce) });
+  if (round.clientSeed) query.set('clientSeed', round.clientSeed);
+  if (trapsIn(round)) query.set('traps', String(trapsIn(round)));
+  return <Link href={`/verify?${query}`}>Verify</Link>;
 }
 
 /* -------------------------------------------------------------------------- */
-/* Signed out                                                                 */
+/* Controls                                                                   */
 /* -------------------------------------------------------------------------- */
 
 /**
- * What a game shows when there is no session. The endpoints refuse anyway; this
- * explains why rather than leaving the controls sitting there inert.
+ * The stake.
+ *
+ * What is typed is left alone until the field is left, then pulled inside the
+ * limits. Correcting every keystroke would turn a typed "50" into "100".
  */
-export function SignInToPlay({ game }: { game: string }) {
+export function BetField({
+  id = 'bet',
+  label = 'Bet amount',
+  note,
+  bet,
+  setBet,
+  limits,
+  balance,
+  disabled,
+}: {
+  id?: string;
+  label?: string;
+  /** Beside the label. The limits, unless a side bet has something better to say. */
+  note?: string;
+  bet: number;
+  setBet: (bet: number) => void;
+  limits: Limits;
+  balance: number | null;
+  disabled?: boolean;
+}) {
+  const [text, setText] = useState(String(bet));
+  useEffect(() => setText((now) => (Number(now) === bet ? now : String(bet))), [bet]);
+
+  const clamp = (amount: number) => {
+    const most = Math.max(limits.minBet, Math.min(limits.maxBet, balance ?? limits.maxBet));
+    return Math.max(limits.minBet, Math.min(most, Math.floor(amount) || 0));
+  };
+
   return (
-    <div className="grid place-items-center py-16">
-      <Card className="w-full max-w-md p-7 text-center">
-        <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-muted">{game}</p>
-        <h2 className="display mt-3 text-[26px] leading-none text-ink">Sign in to play</h2>
-        <p className="mt-4 text-[14px] leading-relaxed text-ink-2">
-          Rounds are played with Matty Coins, and coins belong to an account. Sign in with Discord
-          and your balance, your seed pair and your round history follow you.
-        </p>
-        <Link
-          href="/api/auth/signin?callbackUrl=%2Fgames"
-          className="mt-6 flex h-11 items-center justify-center gap-2 rounded-none bg-discord text-[14px] font-medium text-white transition-[filter] duration-150 hover:brightness-110"
-        >
-          Sign in with Discord
-        </Link>
-        <p className="mt-4 font-mono text-[11px] leading-relaxed text-faint">
-          The paytables, the RTP and the verifier stay readable without an account.
-        </p>
-      </Card>
+    <div className="g-field">
+      <label htmlFor={id}>
+        {label}
+        <span>{note ?? `${coins(limits.minBet)} to ${coins(limits.maxBet)} MC`}</span>
+      </label>
+      <div className="g-bet">
+        <input
+          id={id}
+          inputMode="numeric"
+          value={text}
+          disabled={disabled}
+          onChange={(event) => {
+            const digits = event.target.value.replace(/\D/g, '').slice(0, 7);
+            setText(digits);
+            setBet(Number(digits));
+          }}
+          onBlur={() => {
+            const fixed = clamp(Number(text));
+            setBet(fixed);
+            setText(String(fixed));
+          }}
+        />
+        <button type="button" disabled={disabled} aria-label={`Halve: ${label}`} onClick={() => setBet(clamp(bet / 2))}>
+          ½
+        </button>
+        <button type="button" disabled={disabled} aria-label={`Double: ${label}`} onClick={() => setBet(clamp(bet * 2 || 1))}>
+          2×
+        </button>
+        <button type="button" disabled={disabled} aria-label={`Maximum: ${label}`} onClick={() => setBet(clamp(limits.maxBet))}>
+          Max
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Why a bet cannot be placed, or null when it can. */
+export function betProblem(bet: number, limits: Limits, balance: number | null): string | null {
+  if (balance === null) return 'Loading…';
+  if (bet < limits.minBet) return `Minimum bet is ${coins(limits.minBet)} MC`;
+  if (bet > limits.maxBet) return `Maximum bet is ${coins(limits.maxBet)} MC`;
+  if (bet > balance) return 'Not enough coins';
+  return null;
+}
+
+export function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  value: T;
+  onChange: (value: T) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="g-field" role="group" aria-label={label}>
+      <div className="g-label">{label}</div>
+      <div className="g-seg">
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={option.value === value}
+            disabled={disabled}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Readout({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="g-readout">
+      <span>{label}</span>
+      <b>{children}</b>
+    </div>
+  );
+}
+
+/** What a win paid, over the stage. Losses get no panel of their own. */
+export function WinPanel({ multiplier, payout }: { multiplier: number; payout: number }) {
+  return (
+    <div className="g-win" role="status">
+      <b>{multiplier.toFixed(2)}×</b>
+      <span>{coins(payout)} MC</span>
+    </div>
+  );
+}
+
+export function SignInToPlay({ game }: { game: GameSlug }) {
+  return (
+    <div className="gate">
+      <h2>Sign in to play</h2>
+      <p>Games are played entirely with Matty Coins earned from watching the stream.</p>
+      <a className="btn pri discord" href={`/api/auth/signin?callbackUrl=/games/${game}`}>
+        Sign in with Discord
+      </a>
     </div>
   );
 }
 
 /* -------------------------------------------------------------------------- */
-/* Playing cards                                                              */
+/* Chips and playing cards                                                    */
 /* -------------------------------------------------------------------------- */
+
+const CHIP_COLOURS: Array<[number, string]> = [
+  [100, '#7a4fd0'], [50, '#e0ab22'], [20, '#1f9e6c'], [10, '#1f78e0'], [5, '#d63c5a'], [0, '#65708a'],
+];
+
+/** A casino chip, coloured by what it is worth. */
+export function Chip({ amount }: { amount: number }) {
+  const colour = CHIP_COLOURS.find(([from]) => amount >= from)![1];
+  return (
+    <span className="g-chip" style={{ '--chip': colour } as React.CSSProperties}>
+      {amount}
+    </span>
+  );
+}
 
 const SUIT_GLYPH: Record<PlayingCardValue['s'], string> = {
   S: '♠', H: '♥', D: '♦', C: '♣',
@@ -501,47 +589,14 @@ const SUIT_NAME: Record<PlayingCardValue['s'], string> = {
   S: 'spades', H: 'hearts', D: 'diamonds', C: 'clubs',
 };
 
-/**
- * One card, dealt in.
- *
- * Shared by both card games rather than written twice. They render the same
- * object and the same suit glyphs, and two copies is how a red diamond ends up
- * black on one table after a change to the other.
- */
-export function PlayingCard({
-  card,
-  faceDown,
-  big,
-  order = 0,
-}: {
-  card: PlayingCardValue;
-  faceDown?: boolean;
-  big?: boolean;
-  /** Its place in the hand, which staggers the deal so cards arrive in turn. */
-  order?: number;
-}) {
-  const style = { animationDelay: `${Math.min(order, 6) * 70}ms` };
-
-  if (faceDown) {
-    return (
-      <div
-        className={`pcard down${big ? ' big' : ''}`}
-        style={style}
-        role="img"
-        aria-label="Face-down card"
-      />
-    );
-  }
-
+/** One card, sliding in. Shared by both card games. */
+export function PlayingCard({ card, faceDown }: { card: PlayingCardValue; faceDown?: boolean }) {
+  if (faceDown) return <div className="g-pc down" role="img" aria-label="Face-down card" />;
   return (
-    <div
-      className={`pcard${big ? ' big' : ''}${isRed(card) ? ' red' : ''}`}
-      style={style}
-      role="img"
-      aria-label={`${card.r} of ${SUIT_NAME[card.s]}`}
-    >
-      <span className="r">{card.r}</span>
-      <span className="s">{SUIT_GLYPH[card.s]}</span>
+    <div className={`g-pc${isRed(card) ? ' red' : ''}`} role="img" aria-label={`${card.r} of ${SUIT_NAME[card.s]}`}>
+      <b>{card.r}</b>
+      <i>{SUIT_GLYPH[card.s]}</i>
+      <span>{SUIT_GLYPH[card.s]}</span>
     </div>
   );
 }

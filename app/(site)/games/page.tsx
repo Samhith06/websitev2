@@ -6,7 +6,10 @@ import { currentUser } from '@/lib/player';
 import { gamesAvailable, settingsFor } from '@/lib/store/profile';
 import { biggestRoundsToday } from '@/lib/store/play';
 import { coins } from '@/lib/format';
+import { GAME_NAMES } from '@/lib/games';
+import type { GameSlug } from '@/lib/types';
 import { GamesGate } from '@/components/games/GamesGate';
+import { LOBBY_ART } from '@/components/games/art';
 
 export const metadata: Metadata = {
   title: 'Games',
@@ -15,16 +18,6 @@ export const metadata: Metadata = {
 };
 
 export const dynamic = 'force-dynamic';
-
-/** The art class per game, matching the design's four gradients. */
-const ART: Record<string, { cls: string; symbol: string }> = {
-  dice: { cls: 'dice', symbol: '⚄' },
-  limbo: { cls: 'limbo', symbol: '↗' },
-  wheel: { cls: 'wheel', symbol: '◎' },
-  keno: { cls: 'keno', symbol: '⬡' },
-  blackjack: { cls: 'blackjack', symbol: '♠' },
-  baccarat: { cls: 'baccarat', symbol: '♦' },
-};
 
 export default async function GamesLobby() {
   const user = await currentUser();
@@ -71,59 +64,69 @@ export default async function GamesLobby() {
   }
 
   return (
-    <>
-      <div className="sec-head">
+    <div className="g-page">
+      <header className="g-head lobby">
         <div>
-          <span className="eyebrow">Wagered in Matty Coins · no cash value</span>
           <h1>Games</h1>
-          <div className="sh-sub">Provably fair — every result verifiable from the seeds</div>
+          <p>Played with Matty Coins you earned watching. No cash value, 99% RTP before wins
+            are rounded down to whole coins.</p>
         </div>
-        <Link className="btn sm ghost" href="/verify">
-          Verify a round
-        </Link>
-      </div>
+        <Link href="/verify">Verify a round</Link>
+      </header>
 
-      <div className="globby">
+      <div className="g-lobby">
         {playable.map((game) => {
-          const art = ART[game.slug] ?? { cls: '', symbol: '◆' };
+          const tile = LOBBY_ART[game.slug];
           const top = topByGame.get(game.slug);
           return (
-            <Link className="gcard" href={`/games/${game.slug}`} key={game.slug}>
-              <div className={`art ${art.cls}`}>
-                <div className="sym" aria-hidden>
-                  {art.symbol}
-                </div>
-              </div>
-              <div className="gi">
-                <div className="gt">{game.name}</div>
-                <div className="gd">{game.description}</div>
-                <div className="gw">
-                  {top ? `Biggest win today · ${coins(top)} coins` : '99% RTP · no house tricks'}
-                </div>
-              </div>
+            <Link
+              className="g-card"
+              href={`/games/${game.slug}`}
+              key={game.slug}
+              style={{ '--tile': tile.colour, '--plate': tile.plate } as React.CSSProperties}
+            >
+              <svg viewBox={tile.box} aria-hidden="true">
+                {tile.art}
+              </svg>
+              <span className="g-plate">
+                <b>{game.name}</b>
+                {top ? <small>Top win today {coins(top)} MC</small> : null}
+              </span>
             </Link>
           );
         })}
       </div>
 
       {biggest.length > 0 ? (
-        <div className="ticker">
-          <div className="tk">
-            {/* Duplicated so the marquee loops without a visible seam. */}
-            {[...biggest, ...biggest].map((round, i) => (
-              <span key={i}>
-                {round.masked} won <b>{coins(round.payout)}</b> on {round.game}
-              </span>
-            ))}
+        <section className="g-history">
+          <h2>Biggest wins today</h2>
+          <div className="g-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Game</th>
+                  <th scope="col">Player</th>
+                  <th scope="col">Won</th>
+                </tr>
+              </thead>
+              <tbody>
+                {biggest.map((round, i) => (
+                  <tr key={i}>
+                    <th scope="row">{GAME_NAMES[round.game as GameSlug] ?? round.game}</th>
+                    <td>{round.masked}</td>
+                    <td className="up">{coins(round.payout)} MC</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
+        </section>
       ) : null}
 
-      <p className="small muted" style={{ marginTop: 22, maxWidth: '72ch' }}>
-        Matty Coins have no cash value and cannot be bought. Every game runs at 99% RTP, the result
-        of each round is derived from a server seed whose hash you were shown beforehand, and you
-        can switch games off again at any time from your profile.
+      <p className="g-note">
+        Matty Coins cannot be bought. Every result comes from a server seed whose hash you were
+        shown beforehand, and you can switch games off again at any time from your profile.
       </p>
-    </>
+    </div>
   );
 }

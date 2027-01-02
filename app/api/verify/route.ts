@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { verify } from '@/lib/fairness';
+import { VERIFIABLE, verify, type VerifiableGame } from '@/lib/fairness';
+import { validTraps } from '@/lib/games';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,12 +17,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, detail: 'Malformed request.' }, { status: 400 });
   }
 
-  const game = body.game as 'keno' | 'dice' | 'limbo' | 'wheel' | 'baccarat';
+  const game = body.game as VerifiableGame;
   const serverSeed = String(body.serverSeed ?? '').trim();
   const clientSeed = String(body.clientSeed ?? '');
   const nonce = Number(body.nonce);
 
-  if (!['keno', 'dice', 'limbo', 'wheel', 'baccarat'].includes(game)) {
+  if (!VERIFIABLE.includes(game)) {
     return NextResponse.json({ ok: false, detail: 'Pick one of the games.' }, { status: 400 });
   }
   if (!serverSeed) {
@@ -34,6 +35,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, detail: 'The nonce must be a whole number, zero or above.' }, { status: 400 });
   }
 
-  const result = verify({ game, serverSeed, clientSeed, nonce });
+  const traps = body.traps === undefined ? undefined : Number(body.traps);
+  if ((game === 'mines' || game === 'chicken') && !validTraps(game, traps ?? NaN)) {
+    return NextResponse.json(
+      { ok: false, detail: game === 'mines' ? 'Say how many mines the round had, 1 to 24.' : 'Pick the difficulty the round was played on.' },
+      { status: 400 },
+    );
+  }
+
+  const result = verify({ game, serverSeed, clientSeed, nonce, traps });
   return NextResponse.json({ ok: true, ...result });
 }

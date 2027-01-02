@@ -1,5 +1,6 @@
 'use client';
 
+import { Fragment } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ADMIN_SECTIONS, GROUP_LABELS } from '@/lib/admin-nav';
@@ -20,43 +21,27 @@ export function AdminNav({
 }) {
   const pathname = usePathname();
   const sections = ADMIN_SECTIONS.filter((s) => !s.ownerOnly || role === 'owner');
-
-  let lastGroup: string | null = null;
+  const counts: Record<string, number> = {
+    '/admin': pending.approvals,
+    '/admin/payouts': pending.payouts,
+  };
 
   return (
-    <div className="admnav">
-      {sections.map((section) => {
-        const count =
-          section.href === '/admin'
-            ? pending.approvals
-            : section.href === '/admin/payouts'
-              ? pending.payouts
-              : 0;
-
+    <nav className="admnav" aria-label="Staff area">
+      {sections.map(({ href, label, group }, i) => {
         // Exact match for the index, prefix for the rest — otherwise /admin
         // would light up on every screen.
-        const active =
-          section.href === '/admin' ? pathname === '/admin' : pathname.startsWith(section.href);
-
-        const header =
-          section.group !== lastGroup ? (
-            <div key={`g-${section.group}`}>
-              {lastGroup ? <div className="sep" /> : null}
-              <div className="gp">{GROUP_LABELS[section.group]}</div>
-            </div>
-          ) : null;
-        lastGroup = section.group;
-
+        const active = href === '/admin' ? pathname === href : pathname.startsWith(href);
         return (
-          <div key={section.href}>
-            {header}
-            <Link href={section.href} className={active ? 'on' : ''}>
-              {section.label}
-              {count > 0 ? <span className="ct">{count}</span> : null}
+          <Fragment key={href}>
+            {group !== sections[i - 1]?.group ? <h2>{GROUP_LABELS[group]}</h2> : null}
+            <Link href={href} className={active ? 'on' : undefined} aria-current={active ? 'page' : undefined}>
+              {label}
+              {counts[href] ? <span className="ct">{counts[href]}</span> : null}
             </Link>
-          </div>
+          </Fragment>
         );
       })}
-    </div>
+    </nav>
   );
 }

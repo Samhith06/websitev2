@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { baccaratCoup, diceRoll, kenoDraw, limboResult, wheelSpin } from '@/lib/fairness';
 import {
-  KENO_MAX_PICKS, KENO_RISKS, LIMITS, WHEEL_RISKS, capPayout, diceChance, diceMultiplier,
+  DICE_MAX_CHANCE, KENO_MAX_PICKS, KENO_RISKS, LIMITS, WHEEL_RISKS, capPayout, diceChance, diceMultiplier, limboMultiplier,
   diceWins, kenoHits, kenoPaytable, wheelSegments,
 } from '@/lib/games';
 import {
@@ -10,6 +10,7 @@ import {
 } from '@/lib/baccarat';
 import { playRound, type PlayFailure, type Resolution } from '@/lib/store/play';
 import { requireUser } from '@/lib/player';
+import { gamesAvailable, settingsFor } from '@/lib/store/profile';
 import { gameIsPlayable } from '@/lib/store/settings';
 import type { KenoRisk, WheelRisk } from '@/lib/games';
 import type { GameSlug } from '@/lib/types';
@@ -51,7 +52,8 @@ export async function POST(request: Request) {
 
   // The kill switch is checked here, not only in the lobby. A switch that
   // leaves the API accepting bets is not a switch.
-  if (!(await gameIsPlayable(game))) {
+  // A player who has excluded themselves is refused here too, as their profile says.
+  if (!(await gameIsPlayable(game)) || !gamesAvailable(await settingsFor(gate.user.id))) {
     return NextResponse.json(
       {
         ok: false,
@@ -123,8 +125,11 @@ function resolverFor(game: GameSlug, body: Record<string, unknown>): Resolver | 
       const direction = body.direction === 'over' ? 'over' : 'under';
 
       return ({ serverSeed, clientSeed, nonce }) => {
-        if (!Number.isFinite(target) || target < 2 || target > 98) {
-          return refuse('Target must be between 2 and 98.');
+        // The multiplier stops falling at the widest chance offered, so a wider
+        // one would be paid more than it is worth.
+        const chance = diceChance(target, direction);
+        if (!Number.isFinite(target) || target < 2 || target > 98 || chance > DICE_MAX_CHANCE) {
+          return refuse(`Pick a target with a win chance of ${DICE_MAX_CHANCE}% or less.`);
         }
         const { roll } = diceRoll(serverSeed, clientSeed, nonce);
         const won = diceWins(roll, target, direction);
@@ -147,7 +152,7 @@ function resolverFor(game: GameSlug, body: Record<string, unknown>): Resolver | 
         }
         const { result } = limboResult(serverSeed, clientSeed, nonce);
         const won = result >= target;
-        const multiplier = won ? Math.floor(target * 100) / 100 : 0;
+        const multiplier = won ? limboMultiplier(target) : 0;
         return {
           multiplier,
           payout: capPayout(Number(body.bet), multiplier),

@@ -39,7 +39,7 @@ import {
   syncMonth,
 } from '../lib/store/razed-snapshots';
 import { evaluateBadges } from '../lib/store/badge-rules';
-import { announceLeaderboard, chunkLines, ordinal } from '../lib/store/leaderboard-announce';
+import { announceLeaderboard, chunkLines, ordinal, postDueStandings, ukTime } from '../lib/store/leaderboard-announce';
 import { PeriodError, archivedPeriods, frozenPeriod, recordPastBoard } from '../lib/store/periods';
 import { periodLabel } from '../lib/format';
 import { wagerStateFor } from '../lib/store/wager';
@@ -372,7 +372,7 @@ const podiumOld = await member('podiumold');
 check('Champion says it has no data with no frozen board', (await report('champion'))?.status === 'no-data');
 
 const frozenBoard = async (type: string, starts: string, ends: string, names: string[]) => {
-  const standings = names.map((name, index) => ({ rank: index + 1, username: `${name}_razed` }));
+  const standings = names.map((name, index) => ({ rank: index + 1, username: `${name}_razed`, maskedUsername: `${name[0]}****` }));
   await write(
     `INSERT INTO lb_periods (type, starts_at, ends_at, status, frozen_standings, frozen_at)
      VALUES ($1, $2, $3, 'frozen', $4::jsonb, now())`,
@@ -426,7 +426,7 @@ check('a month a board already covers is refused', overlapRefused);
 await write(
   `INSERT INTO lb_periods (type, starts_at, ends_at, status, frozen_standings, frozen_at)
    VALUES ('monthly', '2026-03-01', '2026-04-01', 'frozen', $1::jsonb, now())`,
-  [JSON.stringify([{ rank: 1, username: 'champold_razed' }])],
+  [JSON.stringify([{ rank: 1, username: 'champold_razed', maskedUsername: 'c****' }])],
 );
 await evaluateBadges();
 check('the next board’s winner becomes Champion', await holds(champOld.id, 'champion'));
@@ -458,6 +458,7 @@ let boardNow: Array<[string, string]> = [];
 let razedAsked = 0;
 let razedFails = false;
 let webhookFails = false;
+let kickTitle: string | null = null;
 const posts: Array<Record<string, unknown>> = [];
 globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   const target = String(input);
@@ -465,6 +466,9 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     if (webhookFails) return new Response('no', { status: 500 });
     posts.push(JSON.parse(String(init?.body)));
     return new Response(null, { status: 204 });
+  }
+  if (target.startsWith('https://kick.com/')) {
+    return new Response(JSON.stringify({ livestream: kickTitle ? { is_live: true, session_title: kickTitle } : null }), { status: 200 });
   }
   razedAsked += 1;
   if (razedFails) return new Response('no', { status: 400 });
@@ -485,10 +489,9 @@ await announceLeaderboard(beforeDaily);
 check('a non-Discord address is ignored', posts.length === 0 && razedAsked === 0);
 
 process.env.DISCORD_LEADERBOARD_WEBHOOK_URL = WEBHOOK;
-process.env.LEADERBOARD_DAILY_HOUR_UTC = '18';
 
 const firstLook = await announceLeaderboard(beforeDaily);
-check('the first look only records the order', firstLook.climbs === 0 && posts.length === 0);
+check('the first look only records the order', firstLook === 0 && posts.length === 0);
 
 await announceLeaderboard(beforeDaily);
 check('no change posts nothing', posts.length === 0);
@@ -496,7 +499,7 @@ check('no change posts nothing', posts.length === 0);
 boardNow = [['alexander', '500'], ['christopher', '450'], ['benjamin', '400']];
 const climbed = await announceLeaderboard(beforeDaily);
 const climbText = take().join('\n');
-check('a climb is announced once', climbed.climbs === 1);
+check('a climb is announced once', climbed === 1);
 check(
   'saying who passed whom, and the new place',
   climbText.includes('just passed **b\\*\\*\\*\\*\\*\\*\\***') && climbText.includes('**2nd**'),
@@ -510,34 +513,81 @@ check('and not repeated', posts.length === 0);
 boardNow = [['newcomer', '900'], ['alexander', '500'], ['christopher', '450'], ['benjamin', '400']];
 await announceLeaderboard(beforeDaily);
 const entered = take().join('\n');
-check('a newcomer straight into first passes everyone', entered.includes('**1st**') && entered.includes('alex'), entered);
+check('a newcomer straight into first passes everyone', entered.includes('**1st**') && entered.includes('just passed **a\\*'), entered);
 
 webhookFails = true;
 boardNow = [['alexander', '950'], ['newcomer', '900'], ['christopher', '450'], ['benjamin', '400']];
 const failedPost = await announceLeaderboard(beforeDaily);
-check('a failed post does not throw', failedPost.climbs === 0);
+check('a failed post does not throw', failedPost === 0);
 webhookFails = false;
 const retried = await announceLeaderboard(beforeDaily);
-check('and is retried next run', retried.climbs === 1 && take().length === 1);
+check('and is retried next run', retried === 1 && take().length === 1);
 
 razedFails = true;
 await announceLeaderboard(beforeDaily);
 razedFails = false;
 const afterOutage = await announceLeaderboard(beforeDaily);
-check('a Razed failure does not look like everyone dropped out', afterOutage.climbs === 0 && posts.length === 0);
+check('a Razed failure does not look like everyone dropped out', afterOutage === 0 && posts.length === 0);
 
-check('before the daily hour there is no card', !(await announceLeaderboard(day(0, 17))).standings);
-const daily = await announceLeaderboard(day(0, 18));
-check('after it the standings are posted', daily.standings === true);
+check('9pm follows British Summer Time', ukTime(new Date('2027-07-01T20:00:00Z')).hour === 21 && ukTime(new Date('2027-01-05T21:00:00Z')).hour === 21);
+check('and the day is the UK day', ukTime(new Date('2027-07-01T23:30:00Z')).day === '2027-07-02');
+
+await write('UPDATE stream_sessions SET ended_at = now() WHERE ended_at IS NULL');
+await write(`DELETE FROM settings WHERE key LIKE 'leaderboard-post:%' OR key = 'leaderboard-live:seen'`);
+/** 9pm in London on that day, whatever the season. */
+const ninePm = (offset: number, minutes = 0) => {
+  const date = day(offset, 21);
+  if (ukTime(date).hour === 22) date.setUTCHours(20);
+  return new Date(date.getTime() + minutes * 60_000);
+};
+
+check('a minute before 9pm there is no card', !(await postDueStandings(ninePm(0, -1))).daily && posts.length === 0);
+webhookFails = true;
+check('a failed daily post does not throw', !(await postDueStandings(ninePm(0))).daily);
+webhookFails = false;
+const daily = await postDueStandings(ninePm(0, 1));
+check('and the standings go out the next minute', daily.daily === true);
 const card = posts.splice(0)[0] as { embeds: Array<Record<string, any>>; allowed_mentions: unknown };
 check('as a card with the top places', card.embeds[0].fields.length === 4);
 check('with a medal and the prize for first', /🥇/.test(card.embeds[0].fields[0].name) && /🏆 \$1,000/.test(card.embeds[0].fields[0].value), JSON.stringify(card.embeds[0].fields[0]));
 check('and mentions switched off', JSON.stringify(card.allowed_mentions) === '{"parse":[]}');
-check('only once a day', !(await announceLeaderboard(day(0, 20))).standings && posts.length === 0);
-check('and again the next day', (await announceLeaderboard(day(1, 19))).standings === true);
+check('only once a day', !(await postDueStandings(ninePm(0, 60))).daily && posts.length === 0);
+const together = await Promise.all([postDueStandings(ninePm(1)), postDueStandings(ninePm(1))]);
+check('again the next day, once, even from two servers at once', together.filter((r) => r.daily).length === 1 && posts.length === 1);
 posts.splice(0);
 
-check('a board that has ended posts nothing', (await announceLeaderboard(day(11))).standings === false && posts.length === 0);
+const session = (startedAt: Date, title: string) =>
+  write('INSERT INTO stream_sessions (started_at, title) VALUES ($1, $2)', [startedAt, title]);
+const endStream = () => write('UPDATE stream_sessions SET ended_at = now() WHERE ended_at IS NULL');
+const at = (minutes: number) => new Date(day(2).getTime() + minutes * 60_000);
+
+check('offline posts nothing', !(await postDueStandings(at(0))).live && posts.length === 0);
+await session(at(0), 'Bonus hunt');
+check('going live posts the standings', (await postDueStandings(at(1))).live === true && posts.length === 1);
+const liveCard = posts.splice(0)[0] as { content: string; embeds: Array<Record<string, any>> };
+check('with the title, a link and the card', /live now/.test(liveCard.content) && liveCard.content.includes('Bonus hunt') && liveCard.content.includes('https://kick.com/') && liveCard.embeds[0].fields.length === 4);
+check('once per stream', !(await postDueStandings(at(2))).live && posts.length === 0);
+await endStream();
+await session(at(10), 'Back');
+check('a dropped stream coming back is not a new one', !(await postDueStandings(at(11))).live && posts.length === 0);
+await endStream();
+await session(at(200), 'Second stream');
+check('a later stream is', (await postDueStandings(at(201))).live === true);
+posts.splice(0);
+await endStream();
+await session(at(400), 'Old');
+check('a stream already running for hours is not announced late', !(await postDueStandings(at(500))).live && posts.length === 0);
+await endStream();
+kickTitle = 'No webhook';
+// Opened by asking Kick, so it starts at the real time rather than the test's.
+check('a stream Kick never told us about is still found', (await postDueStandings(new Date())).live === true || posts.length === 0);
+kickTitle = null;
+const reopened = await rows<{ title: string }>('SELECT title FROM stream_sessions WHERE ended_at IS NULL');
+check('and opens a session', reopened[0]?.title === "No webhook");
+await endStream();
+posts.splice(0);
+
+check('a board that has ended posts nothing', (await postDueStandings(ninePm(11))).daily === false && posts.length === 0);
 
 const manyLines = Array.from({ length: 60 }, (_, i) => `line ${i} `.padEnd(100, 'x'));
 const chunks = chunkLines('heading', manyLines);

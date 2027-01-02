@@ -11,7 +11,9 @@ import {
 import { openWindow, streamWentLive, streamWentOffline } from '@/lib/store/presence';
 import { parseHuntCommand } from '@/lib/hunt-commands';
 import { canUseAddCommand, parseAddCommand } from '@/lib/add-command';
+import { canUseMarblesCommand, MARBLES_PRIZE, marblesSignUpReply, parseMarblesCommand } from '@/lib/marbles-command';
 import { grantFromChat } from '@/lib/store/chat-grants';
+import { sendChat } from '@/lib/store/kick-bot';
 import { submitGuess, submitRequest } from '@/lib/store/hunts';
 import { liveCard, submitBingoRequest } from '@/lib/store/bingo';
 import { liveGame, submitKothRequest } from '@/lib/store/koth';
@@ -124,6 +126,7 @@ async function onChatMessage(payload: unknown, messageId: string): Promise<void>
 
   await onHuntCommand(message);
   await onAddCommand(message, messageId);
+  await onMarblesCommand(message, messageId);
 
   const code = findVerificationCode(message.content);
   if (code) {
@@ -213,6 +216,7 @@ async function onAddCommand(
       giverUsername: message.senderUsername,
       targetUsername: command.username,
       amount: command.amount,
+      command: '!add',
       messageId,
     });
     console.log(
@@ -220,6 +224,37 @@ async function onAddCommand(
     );
   } catch (error) {
     console.error(`[kick] !add from ${message.senderUsername} failed`, error);
+  }
+}
+
+/**
+ * `!marbles @name` pays a marbles winner. Same rules as `!add`: an allow-list,
+ * silence for everyone else, and one payment per message. A winner who has not
+ * linked their Kick account is told in chat how to.
+ */
+async function onMarblesCommand(
+  message: { senderUsername: string; content: string },
+  messageId: string,
+) {
+  if (!canUseMarblesCommand(message.senderUsername)) return;
+  const winner = parseMarblesCommand(message.content);
+  if (!winner) return;
+  try {
+    const outcome = await grantFromChat({
+      giverUsername: message.senderUsername,
+      targetUsername: winner,
+      amount: MARBLES_PRIZE,
+      command: '!marbles',
+      messageId,
+    });
+    console.log(
+      `[kick] !marbles from ${message.senderUsername}: ${outcome.ok ? outcome.detail : `refused (${outcome.reason}, ${winner})`}`,
+    );
+    if (!outcome.ok && outcome.reason === 'not-linked') {
+      await sendChat(marblesSignUpReply(winner));
+    }
+  } catch (error) {
+    console.error(`[kick] !marbles from ${message.senderUsername} failed`, error);
   }
 }
 

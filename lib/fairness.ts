@@ -20,7 +20,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { DECKS } from './blackjack';
 import { BACCARAT_DECKS, playCoup, type Coup } from './baccarat';
 import { freshShoe, type Card } from './cards';
-import { WHEEL_SEGMENTS } from './games';
+import { STEP_TILES, WHEEL_SEGMENTS, type StepGame } from './games';
 
 export const HOUSE_EDGE = 0.99; // 99% RTP, stated on every paytable.
 
@@ -155,6 +155,27 @@ export function wheelSpin(
   return { index: Math.min(segments - 1, Math.floor(f * segments)) };
 }
 
+/**
+ * Every tile on a Mines board or lane in Chicken Run, shuffled. The first N
+ * are the traps, where N is the mine count or the cars for the difficulty.
+ * Zero-based.
+ */
+export function trapOrder(
+  serverSeed: string,
+  clientSeed: string,
+  nonce: number,
+  game: StepGame,
+): number[] {
+  const total = STEP_TILES[game];
+  const tiles = Array.from({ length: total }, (_, i) => i);
+  const f = floats(serverSeed, clientSeed, nonce, total - 1);
+  for (let i = 0; i < total - 1; i++) {
+    const j = i + Math.floor(f[i] * (total - i));
+    [tiles[i], tiles[j]] = [tiles[j], tiles[i]];
+  }
+  return tiles;
+}
+
 /** The unbounded multiplier, edge applied, floored to two decimals, min 1.00. */
 export function limboResult(serverSeed: string, clientSeed: string, nonce: number): LimboOutcome {
   const [f] = floats(serverSeed, clientSeed, nonce, 1);
@@ -179,16 +200,21 @@ export function giveawayWinnerIndex(serverSeed: string, giveawayId: string, entr
 /* The verifier                                                               */
 /* -------------------------------------------------------------------------- */
 
+export const VERIFIABLE = ['keno', 'dice', 'limbo', 'wheel', 'baccarat', 'mines', 'chicken'] as const;
+export type VerifiableGame = (typeof VERIFIABLE)[number];
+
 export type VerifyInput = {
-  game: 'keno' | 'dice' | 'limbo' | 'wheel' | 'baccarat';
+  game: VerifiableGame;
   serverSeed: string;
   clientSeed: string;
   nonce: number;
+  /** Mines and Chicken Run only: how many of the tiles were traps. */
+  traps?: number;
 };
 
 export type VerifyResult = {
   serverSeedHash: string;
-  outcome: KenoOutcome | DiceOutcome | LimboOutcome | WheelOutcome | Coup;
+  outcome: KenoOutcome | DiceOutcome | LimboOutcome | WheelOutcome | Coup | { traps: number[] };
   /** A human-readable rendering of the same thing, for the result panel. */
   display: string;
 };
@@ -220,6 +246,19 @@ export function verify(input: VerifyInput): VerifyResult {
         serverSeedHash,
         outcome,
         display: `segment ${outcome.index + 1} of ${WHEEL_SEGMENTS}`,
+      };
+    }
+    case 'mines':
+    case 'chicken': {
+      const count = input.traps ?? (game === 'mines' ? 3 : 1);
+      const traps = trapOrder(serverSeed, clientSeed, nonce, game)
+        .slice(0, count)
+        .map((tile) => tile + 1)
+        .sort((a, b) => a - b);
+      return {
+        serverSeedHash,
+        outcome: { traps },
+        display: `${game === 'mines' ? 'Mines on tiles' : 'Cars in lanes'} ${traps.join(', ')}`,
       };
     }
     case 'baccarat': {
