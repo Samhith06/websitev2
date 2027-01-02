@@ -23,7 +23,11 @@ WITH clock AS (
  JOIN snapshot s ON s.id=w.snapshot_id
  JOIN player p ON lower(p.username)=lower(w.username)
 ), checks AS (
- SELECT (SELECT count(*)=1 FROM player) AS identity_ok,
+ SELECT NOT EXISTS(SELECT 1 FROM wager) AND EXISTS(
+   SELECT 1 FROM public.razed_wagers w JOIN snapshot s ON s.id=w.snapshot_id
+   WHERE w.wagered>=0 AND w.wagered::text NOT IN ('NaN','Infinity')
+ ) AS absent_from_populated_board,
+ (SELECT count(*)=1 FROM player) AS identity_ok,
  (SELECT count(*)=1 AND bool_and(starts_at=start_utc AND
  ends_at >= next_utc - interval '1 second' AND ends_at <= next_utc) FROM board) AS board_ok,
  EXISTS(SELECT 1 FROM snapshot s CROSS JOIN clock c WHERE s.fetched_at BETWEEN

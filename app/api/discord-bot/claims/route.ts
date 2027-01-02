@@ -28,8 +28,11 @@ function summary(c:Claim){
 }
 async function tier(db:PoolClient,c:Claim){
   const {rows:[t]}=await db.query(lookup,[c.discord_id,c.kick_id,c.user_id]);
-  if(!t || t.month!==c.sent_at.toISOString().slice(0,7) || ![250,500].includes(t.suggested_coins))
-    return null;
+  if(!t || t.month!==c.sent_at.toISOString().slice(0,7))return null;
+  // Giveaway only. Inactive viewers can be absent from a populated monthly board.
+  if(t.identity_ok && t.board_ok && t.fresh && t.absent_from_populated_board)
+    return {month:t.month,usd:'0',suggestion:250};
+  if(![250,500].includes(t.suggested_coins))return null;
   return {month:t.month,usd:t.usd,suggestion:t.suggested_coins};
 }
 async function pending(db:PoolClient){
