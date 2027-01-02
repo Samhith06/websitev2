@@ -1,3 +1,4 @@
+import { captureTestClaim } from '@/lib/discord-rehearsal';
 import { NextResponse } from 'next/server';
 import { hasDatabase, write } from '@/lib/db';
 import {
@@ -122,6 +123,10 @@ async function onChatMessage(payload: unknown, messageId: string): Promise<void>
   if (!message) {
     console.warn('[kick] chat.message.sent did not match a shape we recognise');
     return;
+  }
+
+  if (message.content.trim().toLowerCase() === '!claim') {
+    await captureTestClaim(payload).catch(() => console.warn('[discord] rehearsal failed'));
   }
 
   await onHuntCommand(message);
