@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Info, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
+import { Info, RefreshCw, ShieldCheck, Volume2, VolumeX, X } from 'lucide-react';
 import { coins } from '@/lib/format';
 import { CHICKEN_LABELS, GAME_NAMES, LIMITS, chickenLevel } from '@/lib/games';
 import { isRed, type Card as PlayingCardValue } from '@/lib/cards';
@@ -220,8 +220,9 @@ export function GameFrame({
   /** The card tables' payouts and house rules, behind a button. */
   rules?: ReactNode;
 }) {
-  const [open, setOpen] = useState<'rules' | 'fair' | null>(null);
-  const toggle = (panel: 'rules' | 'fair') => setOpen((now) => (now === panel ? null : panel));
+  const [showRules, setShowRules] = useState(false);
+  const fair = useRef<HTMLDialogElement>(null);
+  const openFair = () => fair.current?.showModal();
   const recent = (rounds ?? []).filter((round) => round.game === game).slice(0, 6);
   return (
     <>
@@ -236,27 +237,48 @@ export function GameFrame({
             ))}
           </div>
           {children}
+          <div className="g-tools">
+            <button type="button" onClick={openFair} disabled={!state} aria-label="Change seed" title="Change seed">
+              <RefreshCw size={20} aria-hidden />
+              <span>Change seed</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleSound}
+              aria-label="Sound"
+              aria-pressed={!muted}
+              title={muted ? 'Turn sound on' : 'Turn sound off'}
+            >
+              {muted ? <VolumeX size={22} aria-hidden /> : <Volume2 size={22} aria-hidden />}
+            </button>
+          </div>
         </div>
       </div>
       <div className="g-foot">
-        <button type="button" onClick={onToggleSound} aria-pressed={!muted}>
-          {muted ? <VolumeX size={17} aria-hidden /> : <Volume2 size={17} aria-hidden />}
-          {muted ? 'Sound off' : 'Sound on'}
-        </button>
         <span>99% RTP. Wins round down to whole coins, up to {coins(LIMITS.maxWinPerRound)} MC.</span>
         {rules ? (
-          <button type="button" onClick={() => toggle('rules')} aria-expanded={open === 'rules'}>
+          <button type="button" onClick={() => setShowRules(!showRules)} aria-expanded={showRules}>
             <Info size={17} aria-hidden />
             Payouts and rules
           </button>
         ) : null}
-        <button type="button" onClick={() => toggle('fair')} aria-expanded={open === 'fair'}>
+        <button type="button" onClick={openFair} disabled={!state}>
           <ShieldCheck size={17} aria-hidden />
           Provably fair
         </button>
       </div>
-      {open === 'rules' ? <section className="g-rules">{rules}</section> : null}
-      {open === 'fair' && state ? <FairPanel game={game} state={state} rotate={rotate} /> : null}
+      {showRules ? <section className="g-rules">{rules}</section> : null}
+      <dialog
+        ref={fair}
+        className="g-dialog"
+        aria-labelledby="fair-title"
+        // The panel fills the dialog, so a click on the dialog itself is the backdrop.
+        onClick={(event) => event.target === event.currentTarget && event.currentTarget.close()}
+      >
+        {state ? (
+          <FairPanel game={game} state={state} rotate={rotate} onClose={() => fair.current?.close()} />
+        ) : null}
+      </dialog>
       <History rounds={rounds} />
     </>
   );
@@ -270,17 +292,26 @@ function FairPanel({
   game,
   state,
   rotate,
+  onClose,
 }: {
   game: GameSlug;
   state: Seeds;
   rotate: (clientSeed?: string) => Promise<string | null>;
+  onClose: () => void;
 }) {
   const [clientSeed, setClientSeed] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [changed, setChanged] = useState(false);
 
   return (
-    <section className="g-fair" aria-label="Provably fair">
+    <section className="g-fair">
+      <header>
+        <h2 id="fair-title">Change seed</h2>
+        <button type="button" onClick={onClose} aria-label="Close">
+          <X size={20} aria-hidden />
+        </button>
+      </header>
       <p>
         The hash below locks in the server seed before you play. Change the seed and the old one is
         revealed, so you can recompute every round you played on it.
@@ -298,8 +329,11 @@ function FairPanel({
         onSubmit={async (event) => {
           event.preventDefault();
           setBusy(true);
-          setProblem(await rotate(clientSeed.trim() || undefined));
-          setClientSeed('');
+          setChanged(false);
+          const refused = await rotate(clientSeed.trim() || undefined);
+          setProblem(refused);
+          setChanged(!refused);
+          if (!refused) setClientSeed('');
           setBusy(false);
         }}
       >
@@ -320,6 +354,11 @@ function FairPanel({
       {problem ? (
         <p className="g-error" role="alert">
           {problem}
+        </p>
+      ) : null}
+      {changed ? (
+        <p className="g-changed" role="status">
+          Seed changed. The old one is revealed above, and your next bet uses the new one.
         </p>
       ) : null}
     </section>
