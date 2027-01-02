@@ -1,3 +1,4 @@
+import { captureClaim, enabled as publicClaims } from '@/lib/discord-claims';
 import { captureTestClaim } from '@/lib/discord-rehearsal';
 import { NextResponse } from 'next/server';
 import { hasDatabase, write } from '@/lib/db';
@@ -126,7 +127,8 @@ async function onChatMessage(payload: unknown, messageId: string): Promise<void>
   }
 
   if (message.content.trim().toLowerCase() === '!claim') {
-    await captureTestClaim(payload).catch(() => console.warn('[discord] rehearsal failed'));
+    if (publicClaims()) await captureClaim(payload);
+    else await captureTestClaim(payload).catch(() => console.warn('[discord] rehearsal failed'));
   }
 
   await onHuntCommand(message);
