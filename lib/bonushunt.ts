@@ -64,7 +64,7 @@ function toSlot(item: FeedItem): FeedSlot | null {
   return {
     name,
     provider: provider === 'N/A' ? '' : provider,
-    imageUrl: httpsOrNull(item.image),
+    imageUrl: pictureOrNull(item.image),
     playUrl: httpsOrNull(item.url),
     casinos: Array.isArray(item.casinos)
       ? item.casinos.filter((c): c is string => typeof c === 'string')
@@ -82,6 +82,16 @@ function httpsOrNull(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * A picture link. 1win.com refuses some networks, and its links only
+ * wrap a picture that is open to everyone on another host, so use that one.
+ */
+export function pictureOrNull(value: unknown): string | null {
+  const url = httpsOrNull(value);
+  const inner = url?.match(/^https:\/\/1win\.com\/.*\/plain\/(https:\/\/[^@]+)/)?.[1];
+  return inner ? httpsOrNull(inner) : url;
 }
 
 /** Walks the feed a page at a time. A failure anywhere returns nothing. */
@@ -171,7 +181,7 @@ export async function fetchOwnHuntSlots(): Promise<HuntSlotsResult> {
         const name = typeof bonus?.slotName === 'string' ? bonus.slotName.trim() : '';
         // "Hacksaw (Neutron)" is Hacksaw: the bracket names who carries the game.
         const provider = typeof bonus?.provider === 'string' ? bonus.provider.replace(/\s*\(.*\)\s*$/, '').trim() : '';
-        const imageUrl = httpsOrNull(bonus?.slotImage);
+        const imageUrl = pictureOrNull(bonus?.slotImage);
         // Their stand-in for a slot they have no art for.
         if (!name || !imageUrl || imageUrl.includes('/noimage.')) continue;
         slots.push({ name, provider: provider === 'N/A' ? '' : provider, imageUrl });
