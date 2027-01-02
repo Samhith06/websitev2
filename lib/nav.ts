@@ -1,5 +1,5 @@
 /**
- * The primary destinations: six that are always there, plus a stream game —
+ * The primary destinations: seven that are always there, plus a stream game —
  * Bonus Hunt, Slot Bingo, King of the Hill, Boss Raid, Team Battle, Slot
  * Tournament — or a Split or Steal event, only while one is running. They sit beside Games because on
  * stream nights that is where chat is sent, and between games a link to a
@@ -12,6 +12,7 @@
 export type NavIconName =
   | 'home'
   | 'trophy'
+  | 'star'
   | 'flag'
   | 'games'
   | 'ticket'
@@ -34,6 +35,7 @@ export type NavItem = {
 
 const HOME: NavItem = { href: '/', label: 'Home', short: 'Home', icon: 'home' };
 const LEADERBOARD: NavItem = { href: '/leaderboard', label: 'Leaderboard', short: 'Board', icon: 'trophy' };
+const FAME: NavItem = { href: '/hall-of-fame', label: 'Hall of Fame', short: 'Fame', icon: 'star' };
 const MILESTONES: NavItem = { href: '/milestones', label: 'Milestones', short: 'Milestones', icon: 'flag' };
 const GAMES: NavItem = { href: '/games', label: 'Games', short: 'Games', icon: 'games' };
 const RAFFLES: NavItem = { href: '/raffles', label: 'Raffles', short: 'Raffles', icon: 'ticket' };
@@ -52,7 +54,7 @@ const XMAS: NavItem = { href: '/christmas', label: 'Christmas Raffle', short: 'X
  * Which stream games are running right now. Bingo, king of the hill, the boss
  * raid, the team battle and the tournament all take !sr, so at most one of
  * them runs: with the hunt and a Split or Steal, the row never holds more
- * than nine.
+ * than ten, or eleven with the Christmas raffle.
  */
 export type LiveGames = {
   hunt: boolean;
@@ -71,6 +73,7 @@ export function navFor(live: LiveGames): NavItem[] {
   return [
     HOME,
     LEADERBOARD,
+    FAME,
     MILESTONES,
     ...(live.hunt ? [HUNT] : []),
     ...(live.bingo ? [BINGO] : []),

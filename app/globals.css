@@ -433,7 +433,7 @@ nav.mainnav {
   display: flex;
   gap: 2px;
   flex: 1 1 auto;
-  /* Six to eight links, depending on which stream games are live. Past that
+  /* Seven links, and more while stream games are live. Past what fits,
      the row scrolls rather than pushing the coin pill and avatar off the page. */
   min-width: 0;
   margin: 0 -12px;
@@ -468,7 +468,7 @@ nav.mainnav a.on {
   border-bottom-color: var(--blue);
 }
 
-/* Six full labels always fit. Seven or eight, while a stream game runs, do not
+/* Seven full labels always fit. Eight or more, while a stream game runs, do not
    beside the coin pill until there is this much room. */
 @media (max-width: 1400px) {
   nav.mainnav.tight .nl {
@@ -3277,8 +3277,8 @@ footer.site a:hover {
 /* ═══════════════════════════════════════════════════════════════════════════
    Tab bar
    Takes over from the header row below 1100px, where six labels, the coin pill
-   and the avatar stop fitting on one line. Six tabs share the width; a seventh
-   or eighth, while a stream game runs, makes the row scroll instead of
+   and the avatar stop fitting on one line. The tabs share the width; once
+   they no longer fit, the row scrolls instead of
    squeezing "Milestones" past what it can show.
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -7730,4 +7730,63 @@ a.acc:hover .chev {
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--green);
+}
+
+/* — Hall of Fame — */
+
+.hof-wins {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 480px) {
+  .hof-wins {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.hof-win {
+  min-width: 0;
+  border: var(--rule-soft);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.hof-art {
+  aspect-ratio: 4 / 3;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: linear-gradient(150deg, #1b4a7c, #0c1a2e);
+  color: var(--gold);
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.hof-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hof-wb {
+  padding: 11px 12px 13px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.hof-wb b {
+  display: block;
+  font-size: 20px;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.hof-wb strong {
+  display: block;
+  font-size: 15px;
+  color: var(--text);
 }

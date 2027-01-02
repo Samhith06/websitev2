@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import {
   dismissBingoEntry,
   drawBingo,
+  editBingoTurn,
   endBingo,
   resolveBingoTurn,
   skipBingoTurn,
@@ -171,6 +172,61 @@ export function TurnResultForm({ turnId }: { turnId: number }) {
         <NoteText note={note} />
       </div>
     </div>
+  );
+}
+
+/** Put right a recorded call's cost and payout, from its row in the draws table. */
+export function EditTurnButton({
+  turnId,
+  viewer,
+  buyCost,
+  payout,
+}: {
+  turnId: number;
+  viewer: string;
+  buyCost: number;
+  payout: number;
+}) {
+  const { note, pending, run } = useAction();
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <>
+        <button className="btn ghost sm" aria-label={`Edit ${viewer}'s call`} onClick={() => setOpen(true)}>
+          Edit
+        </button>{' '}
+        {note?.ok ? <NoteText note={note} /> : null}
+      </>
+    );
+  }
+  return (
+    <form
+      style={{ ...row, gap: 8, width: 212 }}
+      action={(data: FormData) =>
+        run(async () => {
+          const result = await editBingoTurn(data);
+          if (result.ok) setOpen(false);
+          return result;
+        })
+      }
+    >
+      <input type="hidden" name="turnId" value={turnId} />
+      <div className="field" style={{ flex: '1 1 90px', marginBottom: 0 }}>
+        <label htmlFor={`edit-cost-${turnId}`}>Buy cost ($)</label>
+        <input id={`edit-cost-${turnId}`} name="buyCost" className="inp s" inputMode="decimal" defaultValue={buyCost} required autoFocus />
+      </div>
+      <div className="field" style={{ flex: '1 1 90px', marginBottom: 0 }}>
+        <label htmlFor={`edit-payout-${turnId}`}>Paid ($)</label>
+        <input id={`edit-payout-${turnId}`} name="payout" className="inp s" inputMode="decimal" defaultValue={payout} required />
+      </div>
+      <button className="btn gold sm" type="submit" disabled={pending}>
+        {pending ? 'Saving…' : 'Save'}
+      </button>
+      <button className="btn ghost sm" type="button" disabled={pending} onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+      {note && !note.ok ? <NoteText note={note} /> : null}
+    </form>
   );
 }
 

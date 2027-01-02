@@ -23,12 +23,11 @@ const nextConfig = {
       { source: '/giveaway-rules', destination: '/raffles', permanent: true },
       { source: '/shop', destination: '/store', permanent: true },
       { source: '/me', destination: '/profile', permanent: true },
-      // Clips and the Hall of Fame came off the site. Temporary, so a browser
-      // does not remember the redirect if either of them ever comes back.
+      // Clips came off the site. Temporary, so a browser does not remember the
+      // redirect if they ever come back.
       { source: '/clips', destination: '/', permanent: false },
       { source: '/wins', destination: '/', permanent: false },
       { source: '/community', destination: '/', permanent: false },
-      { source: '/hall-of-fame', destination: '/leaderboard', permanent: false },
     ];
   },
 };

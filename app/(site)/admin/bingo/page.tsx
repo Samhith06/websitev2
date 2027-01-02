@@ -10,6 +10,7 @@ import { coins, dateTime, money, mult } from '@/lib/format';
 import {
   BingoSwitches,
   DismissEntryButton,
+  EditTurnButton,
   StartBingoForm,
   TurnResultForm,
 } from '@/components/admin/BingoControls';
@@ -209,6 +210,7 @@ export default async function AdminBingoPage() {
                       <th>Multi</th>
                       <th>Result</th>
                       <th>When</th>
+                      <th aria-label="Edit" />
                     </tr>
                   </thead>
                   <tbody>
@@ -234,6 +236,11 @@ export default async function AdminBingoPage() {
                           {t.paid ? <span className="tag gold" style={{ marginLeft: 6 }}>paid {coins(t.paid)} MC</span> : null}
                         </td>
                         <td className="n" style={{ color: 'var(--muted)' }}>{dateTime(t.drawnAt)}</td>
+                        <td>
+                          {t.buyCost != null && t.payout != null ? (
+                            <EditTurnButton turnId={t.id} viewer={t.kickUsername} buyCost={t.buyCost} payout={t.payout} />
+                          ) : null}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -242,7 +249,7 @@ export default async function AdminBingoPage() {
             )}
             <p className="small muted" style={{ marginTop: 10, maxWidth: '72ch' }}>
               Only the viewers whose squares make up the completed line are paid, when the bingo ends and only
-              with a verified Kick link; until then a mistyped result can be undone. A viewer who lost can !sr again; one who won a square is done for this card.
+              with a verified Kick link; a mistyped cost or payout can be put right with Edit. A viewer who lost can !sr again; one who won a square is done for this card.
             </p>
           </div>
         </>
