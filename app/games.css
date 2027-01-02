@@ -56,9 +56,32 @@
   gap: 24px;
   min-width: 0;
   min-height: 580px;
-  padding: 60px 28px 28px;
+  /* The bottom strip belongs to .g-tools, so no game can end up under them. */
+  padding: 60px 28px 80px;
   background: var(--g-stage);
 }
+
+/* ---- seed and sound, bottom right of every stage ---- */
+
+.g-tools { position: absolute; z-index: 4; right: 16px; bottom: 16px; display: flex; gap: 8px; }
+.g-tools button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 13px 3px;
+  border-radius: 12px;
+  background: var(--g-control);
+  box-shadow: inset 0 -3px 0 #1d2332;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+.g-tools button:hover:not(:disabled) { background: #3a4560; }
+.g-tools button:disabled { opacity: 0.55; cursor: not-allowed; }
+.g-tools [aria-pressed='false'] { color: var(--g-soft); }
 
 .g-recent { position: absolute; inset: 16px 16px auto auto; display: flex; gap: 6px; }
 .g-recent span {
@@ -497,7 +520,24 @@ button.g-disc-btn:hover:not(:disabled) { filter: brightness(1.12); }
 
 /* ---- under the frame ---- */
 
-.g-fair, .g-rules, .g-history { margin-top: 14px; padding: 20px; border-radius: 16px; background: var(--g-rail); }
+.g-rules, .g-history { margin-top: 14px; padding: 20px; border-radius: 16px; background: var(--g-rail); }
+.g-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  overflow-y: auto;
+  background: var(--g-rail);
+  color: #fff;
+}
+.g-dialog::backdrop { background: #05070cc9; }
+.g-fair { padding: 20px; }
+.g-fair header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.g-fair h2 { font-size: 20px; font-weight: 800; }
+.g-fair header button { display: grid; place-items: center; width: 44px; height: 44px; margin: -6px -6px -6px 0; border-radius: 10px; background: var(--g-control); }
+.g-fair .g-changed { margin-top: 12px; color: #5ce9ad; }
 .g-fair > p, .g-rules p, .g-history > p { color: var(--g-soft); max-width: 68ch; font-size: 14px; }
 .g-seeds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
 .g-seed { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; padding: 11px 13px; border-radius: 10px; background: var(--g-well); }
@@ -564,7 +604,15 @@ button.g-disc-btn:hover:not(:disabled) { filter: brightness(1.12); }
 @media (max-width: 600px) {
   .g-head h1 { font-size: 28px; }
   .g-head.lobby h1 { font-size: 36px; }
-  .g-stage { padding: 54px 12px 20px; gap: 18px; }
+  .g-stage { padding: 54px 12px 72px; gap: 18px; }
+  /* Icons alone. The label stays for screen readers and long presses. */
+  .g-tools { right: 12px; bottom: 12px; }
+  .g-tools button { padding: 0 0 3px; }
+  .g-tools span { display: none; }
+  /* A sheet, so the button to press is under the thumb. */
+  .g-dialog { width: 100%; max-width: 100%; max-height: 90dvh; margin: auto 0 0; border-radius: 16px 16px 0 0; }
+  .g-fair { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .g-rotate .g-btn { width: 100%; }
   .g-rail { padding: 14px; }
   .g-recent { inset: 12px 12px auto auto; }
   .g-recent span:nth-child(n + 5) { display: none; }
@@ -598,7 +646,7 @@ button.g-disc-btn:hover:not(:disabled) { filter: brightness(1.12); }
   .g-versus { gap: 8px; }
   .g-side { padding: 10px 4px 14px; }
   .g-side .g-slot { width: 62px; }
-  .g-stage.on-blackjack { gap: 12px; padding: 58px 12px 12px; }
+  .g-stage.on-blackjack { gap: 12px; padding: 58px 12px 72px; }
   .g-layout button { padding: 10px; min-height: 96px; }
   .g-layout b { font-size: 14px; }
   .g-layout small { font-size: 12px; }

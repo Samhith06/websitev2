@@ -37,7 +37,7 @@ export function Mines({ limits, soundOn }: { limits: Limits; soundOn: boolean })
     setPending(null);
     if (!next) return;
     s.show(next);
-    if (next.phase === 'lost') SFX.lose();
+    if (next.phase === 'lost') SFX.boom();
     else if (next.phase === 'won') SFX.bigwin();
     else SFX.pop(next.picks.length);
   }

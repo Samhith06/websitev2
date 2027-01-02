@@ -237,7 +237,7 @@ export function Blackjack({ limits, soundOn }: { limits: Limits; soundOn: boolea
           const now = tableRef.current;
           if ('flip' in step) put({ ...now, hole: true });
           else put({ ...now, up: { ...now.up, [step.pile]: (now.up[step.pile] ?? 0) + 1 } });
-          SFX.reel(0.8);
+          SFX.card();
           if (i === steps.length - 1) finish(data);
         }, at),
       );

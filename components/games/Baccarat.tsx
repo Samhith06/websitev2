@@ -107,7 +107,7 @@ export function Baccarat({ limits, soundOn }: { limits: Limits; soundOn: boolean
         at += i >= 4 ? THIRD_MS : CARD_MS;
         t.later(() => {
           setShown(i + 1);
-          SFX.reel(0.8);
+          SFX.card();
         }, at);
       }
       t.later(end, at + 260);

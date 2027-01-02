@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { isAdmin } from "@/lib/admin";
 import { hasDatabase, write, one } from "@/lib/db";
+import { record as audit } from "@/lib/store/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -63,16 +64,15 @@ export async function POST(request: Request) {
       [user.id, kickUserId, kickUsername],
     );
 
-    // Log this manual verification
-    await write(
-      `INSERT INTO audit_log (admin_name, action, target, details)
-       VALUES ($1, 'MANUAL_VERIFY', $2, $3)`,
-      [
-        session.user.name || "Admin",
-        user.discord_username,
-        `Manually linked Kick: ${kickUsername} (${kickUserId})`,
-      ],
-    ).catch(() => {}); // Audit log is optional
+    // The link is already saved, so a failed entry must not report it as
+    // failed. It is logged, because an action missing here is otherwise invisible.
+    await audit({
+      actor: session.user.discordUsername ?? session.user.name ?? "Admin",
+      actorDiscordId: session.user.discordId,
+      action: "kick.link.manual",
+      target: String(user.id),
+      detail: { kickUsername, kickUserId },
+    }).catch((error) => console.error("[admin] manual-verify audit failed:", error));
 
     return NextResponse.json({
       ok: true,
