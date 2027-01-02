@@ -38,6 +38,7 @@ async function run(){
  deps['@/lib/store/coins']=load('lib/store/coins');
  deps['@/lib/discord-claims']=load('lib/discord-claims');
  deps['./lookup']=load('app/api/discord-bot/claims/lookup');
+ deps['./ticket']=load('app/api/discord-bot/claims/ticket');
  const {POST}=load('app/api/discord-bot/claims/route');
  async function post(data,status=200,auth=['pending','bind'].includes(data.action)?reader:key){
   const r=await POST(new Request('https://test.invalid',{method:'POST',headers:{authorization:'Bearer '+auth},body:JSON.stringify(data)}));
@@ -54,6 +55,26 @@ async function run(){
  await claim('nobody',999);env.DISCORD_CLAIMS_AUDIENCE='100000000000000001';await claim('restricted',456);
  assert.equal((await post({action:'pending'})).claims.length,0);
  env.DISCORD_CLAIMS_AUDIENCE='all';
+ await db.exec(`
+ CREATE TABLE redemptions(id bigint,user_id bigint,item_name text,status text,created_at timestamptz);
+ CREATE TABLE milestone_claims(id bigint,user_id bigint,tier_id bigint,cycle text,status text,reward numeric);
+ CREATE TABLE milestone_tiers(id bigint,name text,threshold numeric,active boolean);
+ CREATE TABLE milestone_lifetime_members(user_id bigint);
+ INSERT INTO redemptions VALUES(10,2,'Coffee','pending',now()),(11,1,'Private','pending',now()),(12,2,'Done','fulfilled',now());
+ INSERT INTO milestone_tiers VALUES(1,'First',500,true),(2,'Next',501,true);
+ INSERT INTO milestone_claims SELECT n,2,n,to_char(now(),'YYYY-MM'),'pending',10 FROM generate_series(1,2) n;
+ INSERT INTO milestone_claims VALUES(3,2,1,'2000-01','pending',5);`);
+ const ticket=(kind,n=2,auth=reader,status=200)=>post({action:'ticket',kind,discordId:'10000000000000000'+n},status,auth);
+ await ticket('store',2,key,403);
+ assert.equal((await ticket('store',1)).hold,'minimum');
+ assert.deepEqual((await ticket('store')).items.map(x=>x.id),['10']);
+ assert.deepEqual((await ticket('milestone')).items.map(x=>x.id),['1']);
+ assert.equal((await ticket('lossback')).manual,true);
+ assert.equal((await ticket('lossback',3)).hold,'identity');
+ await db.exec("UPDATE razed_snapshots SET fetched_at=now()-interval '1 hour'");
+ assert.equal((await ticket('store')).hold,'wager');
+ await db.exec("UPDATE razed_snapshots SET fetched_at=now()");
+ console.log('PASS ticket identities, minimum, freshness, order isolation and monthly tiers');
  await claim('one');await claim('one');await claim('spam');await claim('two',456);
  const {claims}=await post({action:'pending'});assert.equal(claims.length,2);
  assert.equal((await post({action:'pending'})).claims.length,0);

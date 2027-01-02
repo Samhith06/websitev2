@@ -4,6 +4,7 @@ import { tx } from '@/lib/db';
 import { ownerIds } from '@/lib/admin';
 import { apply } from '@/lib/store/coins';
 import { owner, enabled, allowed } from '@/lib/discord-claims';
+import { ticket } from './ticket';
 import { lookup } from './lookup';
 
 export const runtime = 'nodejs';
@@ -68,6 +69,12 @@ export async function POST(req:Request){
     const check=await tx(async db=>db.query("SELECT 1 FROM discord_giveaway_claims LIMIT 0"));
     return send(200,{ready:check.rows.length===0,role:read?'queue':'approval',owner:ownerIds().includes(owner),
       public:process.env.DISCORD_CLAIMS_AUDIENCE==='all',payments:process.env.DISCORD_CLAIM_PAYMENTS==='true'});
+  }
+  if(q?.action==='ticket'){
+    if(!read)return send(403);
+    if(q.kind==='status')return send(200,{tickets:1});
+    if(!snow(q.discordId)||!allowed(q.discordId)||!['store','milestone','lossback'].includes(q.kind))return send(400);
+    return tx(async db=>send(200,await ticket(db,q.discordId,q.kind)));
   }
   if(!q||!['pending','bind','review','pay','reject','close'].includes(q.action))return send(400);
   const worker=['pending','bind'].includes(q.action);
