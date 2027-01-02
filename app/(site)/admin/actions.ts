@@ -94,6 +94,7 @@ import {
 } from '@/lib/store/slots';
 import {
   BingoError,
+  correctTurn,
   createCard,
   dismissEntry,
   drawTurn,
@@ -2105,6 +2106,7 @@ export async function importHuntPictures(): Promise<Outcome> {
   });
   revalidatePath('/admin/slots');
   revalidatePath('/slots');
+  revalidatePath('/hall-of-fame');
   return {
     ok: true,
     message: `Read ${coins(hunts)} hunts: ${coins(filled)} pictures filled in, ${coins(added)} new slots added. ${coins(missing)} slots still have no picture.`,
@@ -2155,6 +2157,7 @@ export async function updateSlotImage(slotId: number, imageUrl: string): Promise
   });
   revalidatePath('/admin/slots');
   revalidatePath('/slots');
+  revalidatePath('/hall-of-fame');
   return { ok: true, message: `Picture saved for ${name}.` };
 }
 
@@ -2265,6 +2268,24 @@ export async function undoBingoResult(cardId: number): Promise<Outcome> {
   return bingoAction('bingo.undone', String(cardId), {}, async () => {
     const square = await undoLastResult(cardId);
     return `${square} is back in play. Record its result again.`;
+  });
+}
+
+/** Any recorded call on the card, for a cost and payout typed the wrong way round. */
+export async function editBingoTurn(formData: FormData): Promise<Outcome> {
+  const turnId = Number(formData.get('turnId'));
+  const buyCost = moneyField(formData.get('buyCost'));
+  const payout = moneyField(formData.get('payout'));
+  if (!Number.isInteger(turnId) || turnId <= 0) return { ok: false, error: 'That call no longer exists.' };
+  if (buyCost == null || buyCost <= 0) return { ok: false, error: 'Enter what the bonus buy cost, e.g. 200.' };
+  if (payout == null) return { ok: false, error: 'Enter what it paid, e.g. 246.80 (0 if nothing).' };
+  return bingoAction('bingo.result.edited', String(turnId), { buyCost, payout }, async () => {
+    const r = await correctTurn(turnId, buyCost, payout);
+    if (!r.changed) return `Saved ${r.viewer}'s call on ${r.square}.`;
+    if (!r.won) return `Saved. ${r.square} is open again.`;
+    return r.bingo
+      ? `Saved. ${r.square} is green for ${r.viewer}, and the card has BINGO.`
+      : `Saved. ${r.square} is green for ${r.viewer}.`;
   });
 }
 

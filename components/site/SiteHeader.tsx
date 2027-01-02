@@ -53,7 +53,7 @@ export function SiteHeader({ viewer, nav }: { viewer: Viewer; nav: NavItem[] }) 
             </div>
           </Link>
 
-          <nav className={nav.length > 6 ? 'mainnav tight' : 'mainnav'} aria-label="Primary">
+          <nav className={nav.length > 7 ? 'mainnav tight' : 'mainnav'} aria-label="Primary">
             {nav.map((item) => (
               <Link
                 key={item.href}
@@ -62,8 +62,8 @@ export function SiteHeader({ viewer, nav }: { viewer: Viewer; nav: NavItem[] }) 
                 aria-current={active === item.href ? 'page' : undefined}
                 title={item.label}
               >
-                {/* The short name takes over while a stream game adds a seventh
-                    or eighth link, which would not fit beside the coin pill. */}
+                {/* The short name takes over while a stream game adds an eighth
+                    link or more, which would not fit beside the coin pill. */}
                 <span className="nl">{item.label}</span>
                 <span className="ns">{item.short}</span>
               </Link>

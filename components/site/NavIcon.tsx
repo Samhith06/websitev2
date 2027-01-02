@@ -19,6 +19,7 @@ const PATHS: Record<NavIconName, ReactNode> = {
       <path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" />
     </>
   ),
+  star: <path d="m12 3 2.7 5.8 6.3.8-4.6 4.4 1.2 6.3-5.6-3.1-5.6 3.1 1.2-6.3L3 9.6l6.3-.8z" />,
   flag: (
     <>
       <path d="M4 22V4" />

@@ -518,6 +518,96 @@ export async function undoLastResult(cardId: number): Promise<string> {
   });
 }
 
+export type Correction = Resolution & { changed: boolean };
+
+/**
+ * Correcting any recorded buy, not only the latest: the cost and payout are
+ * replaced and the square is judged again. The square or the viewer may have
+ * moved on since, so a correction that would leave two greens on one square,
+ * or one viewer with two, is refused rather than guessed at.
+ *
+ * A finished card can still have its figures put right, but never in a way
+ * that changes who is on a completed line: those coins are already paid.
+ */
+export async function correctTurn(turnId: number, buyCost: number, payout: number): Promise<Correction> {
+  return tx(async (client) => {
+    // The card's lock first, the same order every other step takes it in.
+    const { rows: cards } = await client.query<{ id: string; size: number; status: BingoStatus }>(
+      `SELECT id::text, size, status FROM bingo_cards
+        WHERE id = (SELECT card_id FROM bingo_turns WHERE id = $1) FOR UPDATE`,
+      [turnId],
+    );
+    const card = cards[0];
+    if (!card) throw new BingoError('That call no longer exists.');
+    const { rows: found } = await client.query<{
+      entry_id: string | null;
+      position: number;
+      kick_user_id: string;
+      kick_username: string;
+      status: TurnStatus;
+    }>(
+      `SELECT entry_id::text, position, kick_user_id, kick_username, status
+         FROM bingo_turns WHERE id = $1 FOR UPDATE`,
+      [turnId],
+    );
+    const turn = found[0];
+    if (!turn || (turn.status !== 'won' && turn.status !== 'lost')) {
+      throw new BingoError('Only a call with a recorded result can be edited.');
+    }
+
+    const won = isProfit(buyCost, payout);
+    const changed = won !== (turn.status === 'won');
+    const square = cellLabel(turn.position, card.size);
+    const before = await greenPositions(client, Number(card.id));
+    const after = won ? [...new Set([...before, turn.position])] : before.filter((p) => p !== turn.position);
+
+    if (changed) {
+      const { rows: others } = await client.query<{ position: number; kick_user_id: string; status: TurnStatus }>(
+        `SELECT position, kick_user_id, status FROM bingo_turns
+          WHERE card_id = $1 AND id <> $2 AND status IN ('won', 'playing')`,
+        [card.id, turnId],
+      );
+      const sameSquare = others.find((o) => o.position === turn.position);
+      const sameViewer = others.find((o) => o.kick_user_id === turn.kick_user_id);
+      if (won && sameSquare) {
+        throw new BingoError(
+          sameSquare.status === 'won'
+            ? `${square} has since gone green for somebody else, so this call cannot win it.`
+            : `${square} is being played again right now. Record or skip that buy first.`,
+        );
+      }
+      if (won && sameViewer) {
+        throw new BingoError(
+          sameViewer.status === 'won'
+            ? `${turn.kick_username} already has a green square on this card.`
+            : `${turn.kick_username} is in play right now. Record or skip that buy first.`,
+        );
+      }
+      if (card.status !== 'running') {
+        const paidOn = (green: number[]) =>
+          [...new Set(completedLines(card.size, green).flatMap((l) => l.positions))].sort((a, b) => a - b).join();
+        if (paidOn(before) !== paidOn(after)) {
+          throw new BingoError('This bingo has ended, and that change would alter who won the line prize.');
+        }
+      }
+    }
+
+    await client.query(`UPDATE bingo_turns SET status = $2, buy_cost = $3, payout = $4 WHERE id = $1`, [
+      turnId,
+      won ? 'won' : 'lost',
+      buyCost,
+      payout,
+    ]);
+    // A new winner leaves the pool even if they had typed !sr again after the
+    // wrong result; one whose win is taken back may !sr again.
+    if (changed && turn.entry_id) {
+      await client.query(`UPDATE bingo_entries SET status = $2 WHERE id = $1`, [turn.entry_id, won ? 'won' : 'lost']);
+    }
+    const bingo = card.status === 'running' && completedLines(card.size, after).length > 0;
+    return { won, changed, square, viewer: turn.kick_username, bingo };
+  });
+}
+
 export type FinishResult = {
   result: 'bingo' | 'stopped';
   green: number;
