@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
 import { hasDatabase } from '@/lib/db';
-import { announceLeaderboard } from '@/lib/store/leaderboard-announce';
 import { liveXmasRaffle, syncXmasTickets } from '@/lib/store/christmas-raffle';
 import {
   LAST_30_DAYS_PERIOD,
@@ -101,9 +100,6 @@ export async function POST(request: Request) {
   // Christmas raffle tickets, issued from the same period board. Its own read
   // of Razed, and a raffle problem must never fail the sync either.
   await issueXmasTickets().catch((error) => console.error('[xmas-raffle]', error));
-
-  // Reads Razed itself, and a Discord problem must never fail the sync.
-  await announceLeaderboard().catch((error) => console.error('[leaderboard-announce]', error));
 
   const ran = Boolean(month?.ok || lifetime?.ok || badgeWindows.some((result) => result.ok));
   const failed = [month, ...badgeWindows, lifetime].find((result) => result && !result.ok);

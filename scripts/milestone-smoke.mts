@@ -39,9 +39,9 @@ import {
   syncMonth,
 } from '../lib/store/razed-snapshots';
 import { evaluateBadges } from '../lib/store/badge-rules';
-import { announceLeaderboard, chunkLines, ordinal, postDueStandings, ukTime } from '../lib/store/leaderboard-announce';
+import { postDueStandings, ukTime } from '../lib/store/leaderboard-announce';
 import { PeriodError, archivedPeriods, frozenPeriod, recordPastBoard } from '../lib/store/periods';
-import { periodLabel } from '../lib/format';
+import { ordinal, periodLabel } from '../lib/format';
 import { wagerStateFor } from '../lib/store/wager';
 
 let failures = 0;
@@ -433,7 +433,7 @@ check('the next board’s winner becomes Champion', await holds(champOld.id, 'ch
 check('and the last one keeps theirs', await holds(champNew.id, 'champion'));
 
 /* -------------------------------------------------------------------------- */
-section('Discord leaderboard updates');
+section('Discord leaderboard standings');
 
 const WEBHOOK = 'https://discord.com/api/webhooks/1/abc';
 const noonBoard = new Date();
@@ -476,59 +476,6 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   return new Response(JSON.stringify({ data, total: data.length, last_page: 1 }), { status: 200 });
 }) as typeof fetch;
 
-const take = () => posts.splice(0).map((p) => p.content as string).filter(Boolean);
-const beforeDaily = day(0, 12);
-
-delete process.env.DISCORD_LEADERBOARD_WEBHOOK_URL;
-boardNow = [['alexander', '500'], ['benjamin', '400'], ['christopher', '300']];
-await announceLeaderboard(beforeDaily);
-check('with no webhook nothing is posted and Razed is not asked', posts.length === 0 && razedAsked === 0);
-
-process.env.DISCORD_LEADERBOARD_WEBHOOK_URL = 'https://example.com/steal';
-await announceLeaderboard(beforeDaily);
-check('a non-Discord address is ignored', posts.length === 0 && razedAsked === 0);
-
-process.env.DISCORD_LEADERBOARD_WEBHOOK_URL = WEBHOOK;
-
-const firstLook = await announceLeaderboard(beforeDaily);
-check('the first look only records the order', firstLook === 0 && posts.length === 0);
-
-await announceLeaderboard(beforeDaily);
-check('no change posts nothing', posts.length === 0);
-
-boardNow = [['alexander', '500'], ['christopher', '450'], ['benjamin', '400']];
-const climbed = await announceLeaderboard(beforeDaily);
-const climbText = take().join('\n');
-check('a climb is announced once', climbed === 1);
-check(
-  'saying who passed whom, and the new place',
-  climbText.includes('just passed **b\\*\\*\\*\\*\\*\\*\\***') && climbText.includes('**2nd**'),
-  climbText,
-);
-check('names are masked with the stars escaped', climbText.includes('c\\*\\*\\*'), climbText);
-check('real names are not sent', !climbText.includes('christopher') && !climbText.includes('benjamin'));
-await announceLeaderboard(beforeDaily);
-check('and not repeated', posts.length === 0);
-
-boardNow = [['newcomer', '900'], ['alexander', '500'], ['christopher', '450'], ['benjamin', '400']];
-await announceLeaderboard(beforeDaily);
-const entered = take().join('\n');
-check('a newcomer straight into first passes everyone', entered.includes('**1st**') && entered.includes('just passed **a\\*'), entered);
-
-webhookFails = true;
-boardNow = [['alexander', '950'], ['newcomer', '900'], ['christopher', '450'], ['benjamin', '400']];
-const failedPost = await announceLeaderboard(beforeDaily);
-check('a failed post does not throw', failedPost === 0);
-webhookFails = false;
-const retried = await announceLeaderboard(beforeDaily);
-check('and is retried next run', retried === 1 && take().length === 1);
-
-razedFails = true;
-await announceLeaderboard(beforeDaily);
-razedFails = false;
-const afterOutage = await announceLeaderboard(beforeDaily);
-check('a Razed failure does not look like everyone dropped out', afterOutage === 0 && posts.length === 0);
-
 check('9pm follows British Summer Time', ukTime(new Date('2027-07-01T20:00:00Z')).hour === 21 && ukTime(new Date('2027-01-05T21:00:00Z')).hour === 21);
 check('and the day is the UK day', ukTime(new Date('2027-07-01T23:30:00Z')).day === '2027-07-02');
 
@@ -541,15 +488,30 @@ const ninePm = (offset: number, minutes = 0) => {
   return new Date(date.getTime() + minutes * 60_000);
 };
 
+boardNow = [['alexander', '950'], ['newcomer', '900'], ['christopher', '450'], ['benjamin', '400']];
+delete process.env.DISCORD_LEADERBOARD_WEBHOOK_URL;
+await postDueStandings(ninePm(0));
+check('with no webhook nothing is posted and Razed is not asked', posts.length === 0 && razedAsked === 0);
+process.env.DISCORD_LEADERBOARD_WEBHOOK_URL = 'https://example.com/steal';
+await postDueStandings(ninePm(0));
+check('a non-Discord address is ignored', posts.length === 0 && razedAsked === 0);
+process.env.DISCORD_LEADERBOARD_WEBHOOK_URL = WEBHOOK;
+
 check('a minute before 9pm there is no card', !(await postDueStandings(ninePm(0, -1))).daily && posts.length === 0);
 webhookFails = true;
 check('a failed daily post does not throw', !(await postDueStandings(ninePm(0))).daily);
 webhookFails = false;
+razedFails = true;
+check('nor does Razed not answering', !(await postDueStandings(ninePm(0))).daily && posts.length === 0);
+razedFails = false;
 const daily = await postDueStandings(ninePm(0, 1));
 check('and the standings go out the next minute', daily.daily === true);
 const card = posts.splice(0)[0] as { embeds: Array<Record<string, any>>; allowed_mentions: unknown };
 check('as a card with the top places', card.embeds[0].fields.length === 4);
 check('with a medal and the prize for first', /🥇/.test(card.embeds[0].fields[0].name) && /🏆 \$1,000/.test(card.embeds[0].fields[0].value), JSON.stringify(card.embeds[0].fields[0]));
+const cardText = JSON.stringify(card);
+check('names are masked with the stars escaped', String(card.embeds[0].fields[0].name).includes('a\\*\\*\\*'), card.embeds[0].fields[0].name);
+check('real names are not sent', boardNow.every(([name]) => !cardText.includes(name)));
 check('and mentions switched off', JSON.stringify(card.allowed_mentions) === '{"parse":[]}');
 check('only once a day', !(await postDueStandings(ninePm(0, 60))).daily && posts.length === 0);
 const together = await Promise.all([postDueStandings(ninePm(1)), postDueStandings(ninePm(1))]);
@@ -589,10 +551,6 @@ posts.splice(0);
 
 check('a board that has ended posts nothing', (await postDueStandings(ninePm(11))).daily === false && posts.length === 0);
 
-const manyLines = Array.from({ length: 60 }, (_, i) => `line ${i} `.padEnd(100, 'x'));
-const chunks = chunkLines('heading', manyLines);
-check('long updates are split within Discord’s limit', chunks.length > 1 && chunks.every((c) => c.length <= 2000));
-check('with nothing lost', chunks.join('\n').split('\n').length === 61);
 check('ordinals read correctly', ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd'].join() ===
   [1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal).join());
 

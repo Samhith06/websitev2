@@ -1,6 +1,6 @@
 import 'server-only';
 import { one, rows, write } from '@/lib/db';
-import { ordinal, periodLabel, money } from '@/lib/format';
+import { periodLabel, money } from '@/lib/format';
 import { fetchRazedLeaderboard, toBoardRows } from '@/lib/razed';
 import type { LeaderboardRow } from '@/lib/types';
 import { fetchKickLiveStatus } from '@/lib/kick-api';
@@ -9,81 +9,27 @@ import { currentPeriod, prizeForRank, type StoredPeriod } from './periods';
 import { streamWentLive } from './presence';
 
 /**
- * Leaderboard updates for a Discord channel, through a webhook.
+ * The leaderboard standings in a Discord channel, through a webhook.
  *
- * After each Razed sync the top places are compared with the order last
- * announced, and one message lists every climb. The first look at a board only
- * records the order, so a deploy or a new month cannot flood the channel.
- *
- * The full standings go out twice: every day at 9pm UK time, and when Matty goes
- * live. Both are checked once a minute by the scheduler.
+ * They go out twice: every day at 9pm UK time, and when Matty goes live. Both
+ * are checked once a minute by the scheduler. Nothing is posted when players
+ * pass each other: Matty wants the board on its own.
  *
  * Names are masked exactly as on the public board. With no webhook configured all
  * of this does nothing, and it never asks Razed.
  */
 
-/** Places watched: the paid places, but at least this many. */
-const MIN_TRACKED = 10;
+/** Places shown: the paid places, but at least this many. */
+const MIN_PLACES = 10;
 
 const SITE_BOARD = 'https://mattyspins.com/leaderboard';
 const ACCENT = 0x1f8bff;
 const MEDALS = ['🥇', '🥈', '🥉'];
 
-/** Real names are only ever used as keys, never written to a message. */
-type Snapshot = { order: string[]; names: string[] };
-type Ranked = LeaderboardRow & { key: string };
-
 /** `Kime***` would turn bold in Discord, so its markdown is escaped. */
 const md = (text: string) => text.replace(/[\\*_~`|>]/g, (c) => `\\${c}`);
 
-function joinNames(names: string[]) {
-  const bold = names.map((name) => `**${md(name)}**`);
-  return bold.length <= 1
-    ? bold.join('')
-    : `${bold.slice(0, -1).join(', ')} and ${bold[bold.length - 1]}`;
-}
-
-export { ordinal };
-
 const dollars = (amount: number) => money(Math.round(amount));
-
-/** One line per player who climbed past someone, best new place first. */
-export function overtakeLines(previous: Snapshot, after: Ranked[]): string[] {
-  const before = previous.order;
-  const oldRank = new Map(before.map((key, index) => [key, index]));
-  const newRank = new Map(after.map((row, index) => [row.key, index]));
-  const lines: string[] = [];
-
-  after.forEach((row, index) => {
-    const was = oldRank.get(row.key) ?? Infinity;
-    if (index >= was) return;
-    // Everyone who was ahead of them before and is behind them now.
-    const passed = before.filter(
-      (key, position) => position < was && (newRank.get(key) ?? Infinity) > index,
-    );
-    if (!passed.length) return;
-    const names = passed.map((key) => previous.names[before.indexOf(key)] ?? 'someone');
-    lines.push(
-      `📈 **${md(row.maskedUsername)}** just passed ${joinNames(names)} and is now **${ordinal(row.rank)}** with ${dollars(row.wagered)} wagered.`,
-    );
-  });
-  return lines;
-}
-
-/** Discord caps a message at 2000 characters. */
-export function chunkLines(heading: string, lines: string[]): string[] {
-  const chunks: string[] = [];
-  let chunk = heading;
-  for (const line of lines) {
-    if (chunk.length + line.length + 1 > 1900) {
-      chunks.push(chunk);
-      chunk = '';
-    }
-    chunk += `${chunk ? '\n' : ''}${line}`;
-  }
-  if (chunk) chunks.push(chunk);
-  return chunks;
-}
 
 const unix = (date: Date) => Math.floor(date.getTime() / 1000);
 
@@ -115,8 +61,7 @@ export function standingsMessage(
   };
 }
 
-async function post(url: string, message: string | Record<string, unknown>) {
-  const body = typeof message === 'string' ? { content: message } : message;
+async function post(url: string, body: Record<string, unknown>) {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -176,8 +121,8 @@ async function openBoard(now: Date): Promise<StoredPeriod | null> {
 }
 
 /** Null is a failed read, which is not the same as an empty board. */
-async function topPlaces(period: StoredPeriod): Promise<Ranked[] | null> {
-  const places = Math.max(MIN_TRACKED, ...period.tiers.map((tier) => tier.rankTo));
+async function topPlaces(period: StoredPeriod): Promise<LeaderboardRow[] | null> {
+  const places = Math.max(MIN_PLACES, ...period.tiers.map((tier) => tier.rankTo));
   const feed = await fetchRazedLeaderboard({
     from: period.startsAt.slice(0, 10),
     to: period.endsAt.slice(0, 10),
@@ -185,28 +130,7 @@ async function topPlaces(period: StoredPeriod): Promise<Ranked[] | null> {
     revalidate: 0,
   });
   if (!feed.ok) return null;
-  return toBoardRows(feed.rows, (rank) => prizeForRank(period.tiers, rank), { reveal: true })
-    .slice(0, places)
-    .map((row) => ({ ...row, key: (row.username ?? row.maskedUsername).toLowerCase() }));
-}
-
-async function announceClimbs(url: string, period: StoredPeriod, label: string, top: Ranked[]) {
-  const key = `leaderboard-announce:${period.id}`;
-  const before = await readState<Snapshot>(key);
-  const lines = before ? overtakeLines(before, top) : [];
-
-  if (lines.length) {
-    for (const chunk of chunkLines(`🏁 **${md(label)}** leaderboard update`, lines)) {
-      await post(url, chunk);
-    }
-  }
-
-  // Only remembered once posted, so a failed post is retried on the next run.
-  await saveState(key, {
-    order: top.map((row) => row.key),
-    names: top.map((row) => row.maskedUsername),
-  } satisfies Snapshot);
-  return lines.length;
+  return toBoardRows(feed.rows, (rank) => prizeForRank(period.tiers, rank)).slice(0, places);
 }
 
 /** Post the current standings. False when nobody has wagered yet. */
@@ -306,23 +230,6 @@ async function openSession(): Promise<Session | null> {
   if (!kick.isLive) return null;
   await streamWentLive(kick.title);
   return find();
-}
-
-/** Called after each sync. Returns how many climbs were posted. */
-export async function announceLeaderboard(now = new Date()): Promise<number> {
-  const url = webhookUrl();
-  const period = url && (await openBoard(now));
-  if (!url || !period) return 0;
-
-  const top = await topPlaces(period);
-  // A failed read must not look like everyone dropped out.
-  if (!top) return 0;
-  try {
-    return await announceClimbs(url, period, periodLabel(period.startsAt, period.endsAt), top);
-  } catch (error) {
-    console.error('[leaderboard-announce]', error);
-    return 0;
-  }
 }
 
 export type StandingsPosts = { daily: boolean; live: boolean };
